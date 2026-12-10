@@ -14,7 +14,7 @@ exit /b %errorlevel%
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.1.0'
+$Version = '2.1.1'
 $AppId = '1144200'
 $UeUrl = 'https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip'
 $UeSha = '251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45'
@@ -999,6 +999,9 @@ public static class RonCon {
     [DllImport("kernel32.dll")] static extern bool GetNumberOfConsoleInputEvents(IntPtr h, out uint n);
     [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
     [DllImport("kernel32.dll")] static extern bool FlushConsoleInputBuffer(IntPtr h);
+    [DllImport("kernel32.dll")] static extern IntPtr GetConsoleWindow();
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] static extern int GetClassName(IntPtr h, System.Text.StringBuilder s, int n);
+    public static bool IsPseudo() { var s = new System.Text.StringBuilder(64); GetClassName(GetConsoleWindow(), s, 64); return s.ToString() == "PseudoConsoleWindow"; }
     static IntPtr hIn, hOut;
     static uint oldIn, oldOut;
     public static bool Start() {
@@ -1234,6 +1237,12 @@ function Open-Out {
 function View-Clean {
     $cnt = Get-Counts
     $info = Get-Info
+    PItem 'START CLEANING' { Run-Op 'Cleaning' { Invoke-Clean } } 'Move everything ticked.' 'button'
+    Gap
+    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } '' 'button'
+    PL
+    if ($info.Vortex) { PT 'Vortex: click Purge in Vortex and close it first.' $Pal.R; PL }
+    PL
     PHead 'Move out'
     foreach ($cat in $AllCats) {
         $o = $OptMap[$cat]
@@ -1248,17 +1257,16 @@ function View-Clean {
         Row-Check $o.On $o.Title '' $true $o.Help { param($x) Toggle-Opt $x } $k
     }
     foreach ($c in $info.Launch) { PL; PT 'Launch options: ' $Pal.D; PT $c.Value $Pal.C; PL }
-    if ($info.Vortex) { PL; PT 'Vortex: click Purge in Vortex and close it first.' $Pal.R; PL }
-    PL
-    PItem 'START CLEANING' { Run-Op 'Cleaning' { Invoke-Clean } } 'Move everything ticked.' 'button'
-    Gap
-    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } '' 'button'
-    PL
 }
 
 function View-Mods {
     $mods = Get-CachedMods
     $anyOld = $false
+    PItem 'Save mod list' { $p = Join-Path $OutRoot ('Mod list ' + (Stamp) + '.txt'); New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null; Write-ModList (Get-CachedItems) $p; Toast ('Saved ' + (Split-Path $p -Leaf)) } 'Into the output folder on your Desktop.' 'button'
+    Gap
+    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } '' 'button'
+    PL
+    PL
     foreach ($grp in @(@('pak', 'Pak mods'), @('lua', 'UE4SS Lua mods'))) {
         $set = @($mods | Where-Object { $_.Kind -eq $grp[0] } | Sort-Object Name)
         $on = @($set | Where-Object { $_.On }).Count
@@ -1274,11 +1282,6 @@ function View-Mods {
         }
     }
     if ($anyOld) { PL; PT '! = older than the last game update' $Pal.O; PL }
-    PL
-    PItem 'Save mod list' { $p = Join-Path $OutRoot ('Mod list ' + (Stamp) + '.txt'); New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null; Write-ModList (Get-CachedItems) $p; Toast ('Saved ' + (Split-Path $p -Leaf)) } 'Into the output folder on your Desktop.' 'button'
-    Gap
-    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } '' 'button'
-    PL
 }
 
 function View-Conflicts {
@@ -1825,10 +1828,15 @@ function Start-UI {
         if ($env:RON_SIZE) { $s = $env:RON_SIZE -split 'x'; $Script:W = [int]$s[0]; $Script:H = [int]$s[1] }
     } else {
         Load-Engine
+        $pseudo = [RonCon]::IsPseudo()
+        if ($pseudo -and -not $env:RONMC_CHILD -and $env:RONMC_SELF) {
+            $env:RONMC_CHILD = '1'
+            try { Start-Process conhost.exe -ArgumentList ('cmd.exe /c "' + $env:RONMC_SELF + '"'); $Script:UI = $false; return } catch {}
+        }
         if (-not [RonCon]::Start()) { throw 'This needs a console window. Double-click the .bat file to run it.' }
         $Script:Console = $true
         try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
-        Size-Window
+        if (-not $pseudo) { Size-Window }
         [Console]::Out.Write("$Esc[?1049h$Esc[?25l$Esc[2J")
     }
     try {
