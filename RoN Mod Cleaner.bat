@@ -9,7 +9,7 @@ exit /b %errorlevel%
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '1.0.0'
+$Version = '1.1.0'
 $AppId = '1144200'
 $UeUrl = 'https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip'
 $UeSha = '251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45'
@@ -54,12 +54,14 @@ $Options = @(
     (New-Opt 'loaders' 'Move out' 'UE4SS and loader DLLs' 'The ue4ss and Mods folders, dwmapi.dll, xinput1_3.dll, version.dll, dsound.dll and similar.' $true)
     (New-Opt 'reshade' 'Move out' 'ReShade' 'dxgi.dll, ReShade.ini, presets, .addon files and the reshade-shaders folder.' $true)
     (New-Opt 'win64' 'Move out' 'Other extra files in Win64' 'Anything else in Binaries\Win64 that is not part of the game.' $true)
+    (New-Opt 'extra' 'Move out' 'Other extra files in the game folder' 'Checked against the list of files the game ships with. Anything in Engine, Content or the main folder that is not on it.' $true)
     (New-Opt 'banks' 'Move out' 'Modded sound banks' 'The FMOD ModBanks folder used by sound mods.' $true)
     (New-Opt 'modio' 'Move out' 'In-game mod.io downloads' 'Mods subscribed to from the in-game mod browser.' $true)
     (New-Opt 'saved' 'Move out' 'Settings and caches' 'Config, logs and shader caches. Graphics and key bindings go back to default. Save games are always kept.' $true)
     (New-Opt 'list' 'Also' 'Save a mod list first' 'Writes mod list.txt into the cleanup folder before anything moves.' $true)
     (New-Opt 'report' 'Also' 'Make a crash report first' 'Zips the game log, the newest crash and a file listing into the cleanup folder.' $true)
-    (New-Opt 'steam' 'Also' 'Repair with Steam afterwards' 'Asks Steam to verify the game files and restore anything missing.' $true)
+    (New-Opt 'launch' 'Also' 'Clear Steam launch options' 'Removes launch options such as -dx11 set for the game in Steam. Steam has to be closed for this.' $true)
+    (New-Opt 'steam' 'Also' 'Repair with Steam afterwards' 'Asks Steam to verify the game files. This restores anything missing and undoes edits mods made to the game''s own files.' $true)
     (New-Opt 'ue4ss' 'Also' 'Install UE4SS 4.0.0 afterwards' 'Fresh UE4SS from the official GitHub release, set up for Ready or Not.' $false)
 )
 
@@ -67,6 +69,11 @@ $Win64Keep = @('ReadyOrNotSteam-Win64-Shipping.exe', 'OpenImageDenoise.dll', 'db
 $Win64KeepDirs = @('D3D12', 'RedpointEOS')
 $LoaderNames = @('ue4ss', 'Mods', 'dwmapi.dll', 'xinput1_3.dll', 'UE4SS.dll', 'UE4SS-settings.ini', 'UE4SS.log', 'version.dll', 'dsound.dll', 'winmm.dll', 'dinput8.dll')
 $ReShadeNames = @('dxgi.dll', 'd3d9.dll', 'd3d10.dll', 'd3d11.dll', 'd3d12.dll', 'opengl32.dll', 'ReShade.ini', 'ReShade.log', 'ReShadePreset.ini', 'ShaderToggler.ini', 'reshade-shaders', 'reshade-presets')
+$RootKeep = @('ReadyOrNot.exe', 'ReadyOrNotSteam.exe', 'EpicOnlineServicesInstaller.exe', 'InstallEOSServices.bat', 'UninstallEOSServices.bat', 'installscript.vdf', 'Manifest_DebugFiles_Win64.txt', 'Manifest_NonUFSFiles_Win64.txt', 'Manifest_UFSFiles_Win64.txt')
+$KeepRel = @('Engine\Binaries\Win64\CrashReporter.exe', 'Engine\Binaries\Win64\System.IO.Compression.dll')
+$SkipRel = @('Saved', 'ReadyOrNot\Saved', 'ReadyOrNot\Ready Or Not', 'ReadyOrNot\Content\Paks', 'ReadyOrNot\Binaries\Win64', 'ReadyOrNot\Content\FMOD\Desktop\ModBanks', 'Engine\Programs', 'Engine\Content\SlateDebug')
+$KeepPattern = '(?i)^vortex\.deployment.*\.json$|\.vortex_backup$|_loadOrder\.json$'
+$AllCats = @('paks', 'loaders', 'reshade', 'win64', 'extra', 'banks', 'modio', 'saved')
 
 function Opt($Key) { [bool](($Options | Where-Object { $_.Key -eq $Key }).On) }
 function Title-Of($Key) { ($Options | Where-Object { $_.Key -eq $Key }).Title }
@@ -193,6 +200,41 @@ function Get-Items {
         }
     }
 
+    $mf = Join-Path $g 'Manifest_NonUFSFiles_Win64.txt'
+    if (Test-Path -LiteralPath $mf) {
+        $known = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        $dirs = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($line in [IO.File]::ReadAllLines($mf)) {
+            $p = ($line -split "`t")[0].Trim().Replace('/', '\')
+            if (-not $p) { continue }
+            [void]$known.Add($p)
+            $parts = $p.Split('\')
+            for ($n = 1; $n -lt $parts.Count; $n++) { [void]$dirs.Add(($parts[0..($n - 1)] -join '\')) }
+        }
+        foreach ($k in $KeepRel) { [void]$known.Add($k) }
+        $taken = New-Object 'System.Collections.Generic.HashSet[string]' ([StringComparer]::OrdinalIgnoreCase)
+        foreach ($i in $list) { [void]$taken.Add($i.Path) }
+        $stack = New-Object System.Collections.Stack
+        $stack.Push('')
+        while ($stack.Count) {
+            $relDir = [string]$stack.Pop()
+            $full = if ($relDir) { Join-Path $g $relDir } else { $g }
+            foreach ($f in Get-ChildItem -LiteralPath $full -Force -ErrorAction SilentlyContinue) {
+                $r = if ($relDir) { $relDir + '\' + $f.Name } else { $f.Name }
+                if ($taken.Contains($f.FullName)) { continue }
+                if ($SkipRel -contains $r) { continue }
+                if ($f.Name -match $KeepPattern) { continue }
+                if ($f.PSIsContainer) {
+                    if ($dirs.Contains($r)) { $stack.Push($r) }
+                    elseif (@(Get-ChildItem -LiteralPath $f.FullName -Recurse -Force -File -ErrorAction SilentlyContinue).Count) { & $add 'extra' $f ('game\' + $r) $r }
+                } elseif (-not $known.Contains($r)) {
+                    if ((-not $relDir) -and ($RootKeep -contains $f.Name)) { continue }
+                    & $add 'extra' $f ('game\' + $r) $r
+                }
+            }
+        }
+    }
+
     if (Test-Path -LiteralPath $SavedDir) {
         foreach ($f in Get-ChildItem -LiteralPath $SavedDir -Force) {
             if ($f.PSIsContainer -and $f.Name -eq 'SaveGames') { continue }
@@ -226,7 +268,7 @@ function Write-ModList($Items, $Path) {
     $L.Add('Game: ' + $Script:Game)
     $L.Add('')
     $any = $false
-    foreach ($cat in @('paks', 'loaders', 'reshade', 'win64', 'banks', 'modio')) {
+    foreach ($cat in ($AllCats | Where-Object { $_ -ne 'saved' })) {
         $set = @($Items | Where-Object { $_.Cat -eq $cat })
         if ($set.Count -eq 0) { continue }
         $any = $true
@@ -248,8 +290,93 @@ function Write-ModList($Items, $Path) {
     if (Get-ChildItem -LiteralPath $Script:Game -Filter 'vortex.deployment*.json' -Force -ErrorAction SilentlyContinue) {
         $L.Add('Vortex manages mods in this game folder.')
     }
+    foreach ($c in @(Get-LaunchConfigs)) { $L.Add('Steam launch options: ' + $c.Value) }
     New-Item -ItemType Directory -Force -Path (Split-Path $Path) | Out-Null
     Set-Content -LiteralPath $Path -Value $L -Encoding UTF8
+}
+
+function Get-SteamDir {
+    if ($Test) { return (Join-Path $Test 'steam') }
+    $sp = $null
+    try { $sp = (Get-ItemProperty -Path 'HKCU:\Software\Valve\Steam' -ErrorAction Stop).SteamPath } catch {}
+    if ($sp) { return ($sp -replace '/', '\') }
+    return 'C:\Program Files (x86)\Steam'
+}
+
+function Test-SteamOpen {
+    if ($Test) { return [bool]$env:RON_STEAM_OPEN }
+    [bool](Get-Process -Name 'steam' -ErrorAction SilentlyContinue)
+}
+
+function Find-AppBlock($Text) {
+    $m = [regex]::Match($Text, '"' + $AppId + '"\s*\{')
+    while ($m.Success) {
+        $i = $m.Index + $m.Length
+        $depth = 1
+        while ($i -lt $Text.Length -and $depth -gt 0) {
+            $c = $Text[$i]
+            if ($c -eq '{') { $depth++ } elseif ($c -eq '}') { $depth-- }
+            $i++
+        }
+        $block = $Text.Substring($m.Index, $i - $m.Index)
+        if ($block -match '"LaunchOptions"') { return @($m.Index, $i) }
+        $m = $m.NextMatch()
+    }
+    return $null
+}
+
+function Get-LaunchConfigs {
+    $out = @()
+    $ud = Join-Path (Get-SteamDir) 'userdata'
+    if (-not (Test-Path -LiteralPath $ud)) { return $out }
+    foreach ($u in Get-ChildItem -LiteralPath $ud -Directory -Force -ErrorAction SilentlyContinue) {
+        $f = Join-Path $u.FullName 'config\localconfig.vdf'
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try { $t = [IO.File]::ReadAllText($f) } catch { continue }
+        $span = Find-AppBlock $t
+        if (-not $span) { continue }
+        $m = [regex]::Match($t.Substring($span[0], $span[1] - $span[0]), '"LaunchOptions"\s+"((?:[^"\\]|\\.)*)"')
+        if ($m.Success -and $m.Groups[1].Value.Trim()) {
+            $out += [pscustomobject]@{ File = $f; Value = $m.Groups[1].Value; Start = $span[0] + $m.Groups[1].Index; Length = $m.Groups[1].Length }
+        }
+    }
+    return $out
+}
+
+function Set-LaunchOption($File, $Value) {
+    if (-not (Test-Path -LiteralPath $File)) { return $false }
+    $t = [IO.File]::ReadAllText($File)
+    $span = Find-AppBlock $t
+    if (-not $span) { return $false }
+    $m = [regex]::Match($t.Substring($span[0], $span[1] - $span[0]), '"LaunchOptions"\s+"((?:[^"\\]|\\.)*)"')
+    if (-not $m.Success) { return $false }
+    $at = $span[0] + $m.Groups[1].Index
+    $t = $t.Remove($at, $m.Groups[1].Length).Insert($at, $Value)
+    [IO.File]::WriteAllText($File, $t)
+    return $true
+}
+
+function Clear-LaunchOptions($Dir, $Entries) {
+    $cfgs = @(Get-LaunchConfigs)
+    if ($cfgs.Count -eq 0) { return }
+    Step 'Clearing Steam launch options'
+    if (Test-SteamOpen) {
+        foreach ($c in $cfgs) { Say ('Steam launch options: ' + $c.Value) 'Yellow' }
+        Say 'Steam is open, so they were left alone. Clear them in Steam:' 'Yellow'
+        Say 'right-click Ready or Not > Properties > General > Launch options.' 'Yellow'
+        return
+    }
+    foreach ($c in $cfgs) {
+        $bak = Join-Path $Dir ('steam\' + (Split-Path (Split-Path (Split-Path $c.File)) -Leaf) + '\localconfig.vdf')
+        New-Item -ItemType Directory -Force -Path (Split-Path $bak) | Out-Null
+        Copy-Item -LiteralPath $c.File -Destination $bak -Force
+        if (Set-LaunchOption $c.File '') {
+            $Entries.Add([pscustomobject]@{ From = $null; To = $null; Cat = 'launch'; File = $c.File; Value = $c.Value })
+            Say ('cleared ' + $c.Value) 'DarkGray'
+        } else {
+            Say ('Could not clear ' + $c.Value) 'Red'
+        }
+    }
 }
 
 function New-Report($Items, $ZipPath) {
@@ -332,7 +459,7 @@ function Invoke-Clean {
     $entries = New-Object System.Collections.Generic.List[object]
     $moved = 0
     $failed = 0
-    foreach ($cat in @('paks', 'loaders', 'reshade', 'win64', 'banks', 'modio', 'saved')) {
+    foreach ($cat in $AllCats) {
         if (-not (Opt $cat)) { continue }
         foreach ($i in @($items | Where-Object { $_.Cat -eq $cat })) {
             $to = Join-Path $dir $i.Dest
@@ -349,8 +476,9 @@ function Invoke-Clean {
             Save-Manifest $dir $entries
         }
     }
-    Save-Manifest $dir $entries
     if ($moved -eq 0 -and $failed -eq 0) { Say 'Nothing to move. The game folder is already clean.' 'Green' }
+    if (Opt 'launch') { Clear-LaunchOptions $dir $entries }
+    Save-Manifest $dir $entries
     if ((Opt 'steam') -and -not $Test) {
         Step 'Asking Steam to repair the game files'
         try { Start-Process "steam://validate/$AppId" } catch { Say 'Could not reach Steam. Verify the game files from Steam yourself.' 'Red' }
@@ -438,6 +566,12 @@ function Invoke-Restore($Dir) {
     $gone = 0
     for ($i = $m.Count - 1; $i -ge 0; $i--) {
         $e = $m[$i]
+        if ($e.Cat -eq 'launch') {
+            if (Test-SteamOpen) { Say ('Steam is open. Set the launch options back in Steam yourself: ' + $e.Value) 'Yellow' }
+            elseif (Set-LaunchOption $e.File $e.Value) { $back++; Say ('back    Steam launch options: ' + $e.Value) 'DarkGray' }
+            else { Say ('Could not set the Steam launch options back: ' + $e.Value) 'Red' }
+            continue
+        }
         if (-not $e.From) { continue }
         if (-not (Test-Path -LiteralPath $e.To)) { $gone++; continue }
         if (Test-Path -LiteralPath $e.From) { $kept++; Say ('skipped ' + $e.From + '  (a newer one is there)') 'DarkGray'; continue }
@@ -583,14 +717,15 @@ function Show-Clean {
     while ($true) {
         $items = Get-Items
         $vortex = [bool](Get-ChildItem -LiteralPath $Script:Game -Filter 'vortex.deployment*.json' -Force -ErrorAction SilentlyContinue)
+        $launch = @(Get-LaunchConfigs)
         $above = {
             Write-Host '  Found in your game' -ForegroundColor White
             Write-Host ''
-            foreach ($cat in @('paks', 'loaders', 'reshade', 'win64', 'banks', 'modio', 'saved')) {
+            foreach ($cat in $AllCats) {
                 $set = @($items | Where-Object { $_.Cat -eq $cat })
                 $size = ($set | Measure-Object -Property Size -Sum).Sum
                 if (-not $size) { $size = 0 }
-                $txt = (Title-Of $cat).PadRight(30) + ('{0} item(s)' -f $set.Count).PadRight(12) + (Fmt-Size $size)
+                $txt = (Title-Of $cat).PadRight(38) + ('{0} item(s)' -f $set.Count).PadRight(12) + (Fmt-Size $size)
                 if (Opt $cat) {
                     if ($set.Count) { Write-Host ('    [x] ' + $txt) -ForegroundColor White } else { Write-Host ('    [x] ' + $txt) -ForegroundColor DarkGray }
                 } else {
@@ -598,7 +733,12 @@ function Show-Clean {
                 }
             }
             $extra = @()
-            foreach ($k in @('list', 'report', 'steam', 'ue4ss')) { if (Opt $k) { $extra += (Title-Of $k) } }
+            foreach ($k in @('list', 'report', 'launch', 'steam', 'ue4ss')) { if (Opt $k) { $extra += (Title-Of $k) } }
+            foreach ($c in $launch) {
+                Write-Host ''
+                if (Opt 'launch') { Write-Host ('    [x] Steam launch options: ' + $c.Value) -ForegroundColor White }
+                else { Write-Host ('    [ ] Steam launch options: ' + $c.Value + '   kept') -ForegroundColor DarkGray }
+            }
             if ($extra.Count) { Write-Host ''; Write-Host ('    Also: ' + ($extra -join ', ')) -ForegroundColor DarkGray }
             if ($vortex) {
                 Write-Host ''
@@ -717,6 +857,11 @@ try {
     $Script:Game = Find-Game
     if ($env:RON_MODE) {
         switch ($env:RON_MODE) {
+            'scan' {
+                Write-Host ('game ' + $Script:Game)
+                $all = Get-Items; foreach ($i in $all) { Write-Host ('{0,-8} {1,10}  {2}' -f $i.Cat, (Fmt-Size $i.Size), $i.Name) }
+                foreach ($c in @(Get-LaunchConfigs)) { Write-Host ('launch   ' + $c.Value) }
+            }
             'clean' { Invoke-Clean }
             'list' { Write-ModList (Get-Items) (Join-Path $OutRoot 'Mod list.txt') }
             'report' { New-Report (Get-Items) (Join-Path $OutRoot 'Crash report.zip') }

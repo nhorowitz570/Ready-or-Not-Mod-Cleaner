@@ -32,13 +32,18 @@ Things it can move out:
 | UE4SS and loader DLLs | `ue4ss`, `Mods`, `dwmapi.dll`, `xinput1_3.dll`, `version.dll`, `dsound.dll` and similar |
 | ReShade | `dxgi.dll`, ReShade ini and log files, `.addon` files, `reshade-shaders` |
 | Other extra files in Win64 | anything else in `Binaries\Win64` that isn't part of the game |
+| Other extra files in the game folder | anything in `Engine`, `ReadyOrNot\Content` or the main folder that isn't in the game's own file list (`Manifest_NonUFSFiles_Win64.txt`) |
 | Modded sound banks | `Content\FMOD\Desktop\ModBanks` |
 | In-game mod.io downloads | mods from the in-game browser |
-| Settings and caches | `%LOCALAPPDATA%\ReadyOrNot\Saved` except `SaveGames`, so graphics and keybinds reset |
+| Settings and caches | `%LOCALAPPDATA%\ReadyOrNot\Saved` except `SaveGames`: Engine.ini, GameUserSettings.ini, Input.ini, logs and shader caches. Graphics and keybinds reset |
 
-It can also save a mod list, make a crash report, run a Steam repair and install UE4SS as part of the cleanup.
+It can also save a mod list, make a crash report, clear Steam launch options, run a Steam repair and install UE4SS as part of the cleanup.
 
-Your save games are never touched.
+The Steam repair is what fixes mods that overwrote the game's own files, like replaced sound banks. Leave it on unless you know you don't need it.
+
+Launch options can only be changed while Steam is closed. If Steam is open, the cleaner shows them and tells you where to clear them.
+
+It leaves alone your save games, screenshots, Steam Cloud files and Vortex's own bookkeeping files.
 
 ## Notes
 
