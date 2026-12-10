@@ -1,6 +1,11 @@
 <# :
 @echo off
 setlocal
+if not defined RONMC_CHILD if not defined RON_MODE if not defined RON_KEYS if defined WT_SESSION (
+    set "RONMC_CHILD=1"
+    start "" conhost.exe cmd /c "%~f0"
+    exit /b
+)
 set "RONMC_SELF=%~f0"
 title RoN Mod Cleaner
 powershell -NoProfile -ExecutionPolicy Bypass -Command "$s=[IO.File]::ReadAllText($env:RONMC_SELF); & ([ScriptBlock]::Create($s))"
@@ -9,7 +14,7 @@ exit /b %errorlevel%
 
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
-$Version = '2.0.0'
+$Version = '2.1.0'
 $AppId = '1144200'
 $UeUrl = 'https://github.com/UE4SS-RE/RE-UE4SS/releases/download/v4.0.0/UE4SS_v4.0.0.zip'
 $UeSha = '251AD0D1381A241750E036F5918CBF2B5D7EC58EBC608CB2DD09D459D0C81E45'
@@ -43,19 +48,19 @@ function New-Opt($Key, $Group, $Title, $Help, $On) {
 }
 
 $Options = @(
-    (New-Opt 'paks' 'Move out' 'Pak mods' 'Anything in Content\Paks the game did not ship with: ~mods, LogicMods, loose .pak .utoc .ucas files.' $true)
-    (New-Opt 'loaders' 'Move out' 'UE4SS and loader DLLs' 'The ue4ss and Mods folders, dwmapi.dll, xinput1_3.dll, version.dll, dsound.dll and similar.' $true)
-    (New-Opt 'reshade' 'Move out' 'ReShade' 'dxgi.dll, ReShade.ini, presets, .addon files and the reshade-shaders folder.' $true)
-    (New-Opt 'win64' 'Move out' 'Other extra files in Win64' 'Anything else in Binaries\Win64 that is not part of the game.' $true)
-    (New-Opt 'extra' 'Move out' 'Other extra files in the game folder' 'Checked against the list of files the game ships with. Anything in Engine, Content or the main folder that is not on it.' $true)
-    (New-Opt 'banks' 'Move out' 'Modded sound banks' 'The FMOD ModBanks folder used by sound mods.' $true)
-    (New-Opt 'modio' 'Move out' 'In-game mod.io downloads' 'Mods subscribed to from the in-game mod browser.' $true)
-    (New-Opt 'saved' 'Move out' 'Settings and caches' 'Config, logs and shader caches. Graphics and key bindings go back to default. Save games are always kept.' $true)
-    (New-Opt 'list' 'Also' 'Save a mod list first' 'Writes mod list.txt into the cleanup folder before anything moves.' $true)
-    (New-Opt 'report' 'Also' 'Make a crash report first' 'Zips the game log, the newest crash and a file listing into the cleanup folder.' $true)
-    (New-Opt 'launch' 'Also' 'Clear Steam launch options' 'Removes launch options such as -dx11 set for the game in Steam. Steam has to be closed for this.' $true)
-    (New-Opt 'steam' 'Also' 'Repair with Steam afterwards' 'Asks Steam to verify the game files. This restores anything missing and undoes edits mods made to the game''s own files.' $true)
-    (New-Opt 'ue4ss' 'Also' 'Install UE4SS 4.0.0 afterwards' 'Fresh UE4SS from the official GitHub release, set up for Ready or Not.' $false)
+    (New-Opt 'paks' 'Move out' 'Pak mods' '~mods, LogicMods and loose .pak files the game did not ship with.' $true)
+    (New-Opt 'loaders' 'Move out' 'UE4SS and loader DLLs' 'ue4ss, Mods, dwmapi.dll and similar.' $true)
+    (New-Opt 'reshade' 'Move out' 'ReShade' 'dxgi.dll, ReShade files and shaders.' $true)
+    (New-Opt 'win64' 'Move out' 'Extra files in Win64' 'Anything in Binaries\Win64 the game did not ship with.' $true)
+    (New-Opt 'extra' 'Move out' 'Extra files in the game folder' 'Anything not in the game''s own file list.' $true)
+    (New-Opt 'banks' 'Move out' 'Modded sound banks' 'The FMOD ModBanks folder.' $true)
+    (New-Opt 'modio' 'Move out' 'mod.io downloads' 'Mods from the in-game browser.' $true)
+    (New-Opt 'saved' 'Move out' 'Settings and caches' 'Configs, logs and shader caches. Save games stay.' $true)
+    (New-Opt 'list' 'Also' 'Save a mod list' '' $true)
+    (New-Opt 'report' 'Also' 'Make a crash report' '' $true)
+    (New-Opt 'launch' 'Also' 'Clear Steam launch options' 'Needs Steam closed.' $true)
+    (New-Opt 'steam' 'Also' 'Repair with Steam after' 'Restores game files that mods changed.' $true)
+    (New-Opt 'ue4ss' 'Also' 'Install UE4SS 4.0.0 after' '' $false)
 )
 
 $Win64Keep = @('ReadyOrNotSteam-Win64-Shipping.exe', 'OpenImageDenoise.dll', 'dbgcore.dll', 'dbgeng.dll', 'dbghelp.dll', 'tbb.dll', 'tbb12.dll', 'tbbmalloc.dll', 'steam_appid.txt')
@@ -901,7 +906,9 @@ function Mask($Text) {
 function Short($Path) {
     $t = [string]$Path
     if ($Script:Game -and $t.StartsWith($Script:Game, 'OrdinalIgnoreCase')) { return $t.Substring($Script:Game.Length).TrimStart('\') }
-    return (Mask $t)
+    $leaf = Split-Path $t -Leaf
+    $par = Split-Path (Split-Path $t) -Leaf
+    return ($par + '\' + $leaf)
 }
 
 function Build-AIPrompt {
@@ -989,6 +996,8 @@ public static class RonCon {
     [DllImport("kernel32.dll")] static extern bool GetConsoleMode(IntPtr h, out uint m);
     [DllImport("kernel32.dll")] static extern bool SetConsoleMode(IntPtr h, uint m);
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] static extern bool ReadConsoleInputW(IntPtr h, [Out] REC[] b, uint n, out uint r);
+    [DllImport("kernel32.dll")] static extern bool GetNumberOfConsoleInputEvents(IntPtr h, out uint n);
+    [DllImport("kernel32.dll")] static extern uint WaitForSingleObject(IntPtr h, uint ms);
     [DllImport("kernel32.dll")] static extern bool FlushConsoleInputBuffer(IntPtr h);
     static IntPtr hIn, hOut;
     static uint oldIn, oldOut;
@@ -1000,6 +1009,8 @@ public static class RonCon {
         return SetConsoleMode(hIn, 0x80 | 0x10 | 0x8);
     }
     public static void Stop() { SetConsoleMode(hIn, oldIn); SetConsoleMode(hOut, oldOut); }
+    public static bool Wait(int ms) { return WaitForSingleObject(hIn, (uint)ms) == 0; }
+    public static int Pending() { uint n; return GetNumberOfConsoleInputEvents(hIn, out n) ? (int)n : 0; }
     public static REC Read() { REC[] b = new REC[1]; uint r; ReadConsoleInputW(hIn, b, 1, out r); return b[0]; }
     public static void Flush() { FlushConsoleInputBuffer(hIn); }
 }
@@ -1011,17 +1022,17 @@ function Fg($r, $g, $b) { "$Esc[38;2;$r;$g;${b}m" }
 function Bk($r, $g, $b) { "$Esc[48;2;$r;$g;${b}m" }
 $Pal = @{
     Y = (Fg 255 214 10); A = (Fg 255 159 28); O = (Fg 255 105 45); R = (Fg 255 85 85); G = (Fg 90 230 140); C = (Fg 110 200 255)
-    T = (Fg 225 225 230); D = (Fg 125 125 138); DD = (Fg 72 72 84); W = (Fg 255 255 255); K = (Fg 14 14 16); Sh = (Fg 125 80 20)
-    BY = (Bk 255 214 10); BA = (Bk 255 159 28); BK = (Bk 14 14 16); BS = (Bk 52 46 24); BH = (Bk 44 44 54); BR = (Bk 120 30 30)
+    T = (Fg 225 225 230); D = (Fg 125 125 138); DD = (Fg 72 72 84); W = (Fg 255 255 255); K = (Fg 14 14 16)
+    BY = (Bk 255 214 10); BA = (Bk 255 159 28); BK = (Bk 14 14 16); BS = (Bk 52 46 24); BH = (Bk 44 44 54); BR = (Bk 120 30 30); BG = (Bk 30 90 55)
     Bold = "$Esc[1m"
 }
 $Gl = @{
     H = [string][char]0x2500; V = [string][char]0x2502; TL = [string][char]0x256D; TR = [string][char]0x256E; BL = [string][char]0x2570; BR = [string][char]0x256F
-    Full = [string][char]0x2588; Shade = [string][char]0x2591; Mid = [string][char]0x2592; On = [string][char]0x25A0; Off = [string][char]0x25A1
+    Full = [string][char]0x2588; Shade = [string][char]0x2591; On = [string][char]0x25A0; Off = [string][char]0x25A1
     Arrow = [string][char]0x25B8; Dot = [string][char]0x25CF; Up = [string][char]0x2191; Dn = [string][char]0x2193; LR = [string][char]0x2194
 }
 $Art = @(
-    '###7   ###7 ######7 ######7      ######7##7     #######7 #####7 ###7   ##7#######7######7'
+    '###7   ###7 ######7 ######7      ######7##7     #######7 #####7 ###7   ##7#######7######7 '
     '####7 ####|##F===##7##F==##7    ##F====J##|     ##F====J##F==##7####7  ##|##F====J##F==##7'
     '##F####F##|##|   ##|##|  ##|    ##|     ##|     #####7  #######|##F##7 ##|#####7  ######FJ'
     '##|L##FJ##|##|   ##|##|  ##|    ##|     ##|     ##F==J  ##F==##|##|L##7##|##F==J  ##F==##7'
@@ -1031,16 +1042,17 @@ $Art = @(
 $ArtMap = @{ [char]'#' = [char]0x2588; [char]'7' = [char]0x2557; [char]'F' = [char]0x2554; [char]'=' = [char]0x2550; [char]'|' = [char]0x2551; [char]'J' = [char]0x255D; [char]'L' = [char]0x255A }
 
 $Menu = @(
-    [pscustomobject]@{ Key = 'clean'; Label = 'Clean my game'; Help = 'Move mods out so the game runs like a fresh install.' }
-    [pscustomobject]@{ Key = 'mods'; Label = 'Mods'; Help = 'Turn single mods on or off. See which are older than the last update.' }
-    [pscustomobject]@{ Key = 'conflicts'; Label = 'Conflicts'; Help = 'Find mods that replace the same game files.' }
-    [pscustomobject]@{ Key = 'diag'; Label = 'Diagnose a crash'; Help = 'Check logs and crash reports for known causes. Copy everything for an AI.' }
-    [pscustomobject]@{ Key = 'ue4ss'; Label = 'UE4SS'; Help = 'See or install the Lua mod loader.' }
-    [pscustomobject]@{ Key = 'restore'; Label = 'Undo a cleanup'; Help = 'Put an earlier cleanup back into the game.' }
-    [pscustomobject]@{ Key = 'game'; Label = 'Game folder'; Help = 'Pick a different Ready or Not install.' }
-    [pscustomobject]@{ Key = 'out'; Label = 'Output folder'; Help = 'Cleanups, mod lists, reports and AI prompts.' }
-    [pscustomobject]@{ Key = 'quit'; Label = 'Quit'; Help = 'Close the cleaner.' }
+    [pscustomobject]@{ Key = 'clean'; Label = 'Clean my game'; Help = 'Move mods out. Undo puts them back.' }
+    [pscustomobject]@{ Key = 'mods'; Label = 'Mods'; Help = 'Turn single mods on or off.' }
+    [pscustomobject]@{ Key = 'conflicts'; Label = 'Conflicts'; Help = 'Mods that replace the same files.' }
+    [pscustomobject]@{ Key = 'diag'; Label = 'Diagnose a crash'; Help = 'Check crash reports and logs.' }
+    [pscustomobject]@{ Key = 'ue4ss'; Label = 'UE4SS'; Help = 'The Lua mod loader.' }
+    [pscustomobject]@{ Key = 'restore'; Label = 'Undo a cleanup'; Help = 'Put a cleanup back.' }
+    [pscustomobject]@{ Key = 'game'; Label = 'Game folder'; Help = 'Where Ready or Not is installed.' }
+    [pscustomobject]@{ Key = 'quit'; Label = 'Quit'; Help = '' }
 )
+$OptMap = @{}
+foreach ($o in $Options) { $OptMap[$o.Key] = $o }
 
 $Script:UI = $false
 $Script:Log = New-Object System.Collections.Generic.List[object]
@@ -1061,10 +1073,12 @@ $Script:Edit = $false
 $Script:EditText = ''
 $Script:Toast = $null
 $Script:RestorePick = -1
-$Script:Spin = 0
 $Script:LastBtn = 0
 $Script:Console = $false
-$Script:W = 110
+$Script:Kb = $false
+$Script:Ensure = $false
+$Script:Dirty = $true
+$Script:W = 112
 $Script:H = 40
 $Script:Sw = [Diagnostics.Stopwatch]::StartNew()
 $Script:LastDraw = -1000
@@ -1076,11 +1090,11 @@ function Say($Text, $Color = 'Gray') {
     Write-Host ('  ' + $Text) -ForegroundColor $Color
 }
 function Step($Text) {
-    if ($Script:UI) { $Script:Log.Add(@('', 'Gray')); $Script:Log.Add(@(($Gl.Arrow + ' ' + $Text), 'Step')); Render-Soon; return }
+    if ($Script:UI) { $Script:Log.Add(@(($Gl.Arrow + ' ' + $Text), 'Step')); Render-Soon; return }
     Write-Host ''
     Write-Host ('  >> ' + $Text) -ForegroundColor Yellow
 }
-function Toast($Text, $Color = 'Green') { $Script:Toast = @($Text, $Color, $Script:Sw.ElapsedMilliseconds) }
+function Toast($Text, $Color = 'Green') { $Script:Toast = @($Text, $Color, $Script:Sw.ElapsedMilliseconds); $Script:Dirty = $true }
 
 function LogColor($Name) {
     switch ($Name) {
@@ -1092,6 +1106,38 @@ function LogColor($Name) {
         'Step' { return ($Pal.A + $Pal.Bold) }
         default { return $Pal.T }
     }
+}
+
+function Get-Counts {
+    if ($Script:Cache.ContainsKey('counts')) { return $Script:Cache['counts'] }
+    $h = @{}
+    foreach ($cat in $AllCats) { $h[$cat] = @(0, 0.0) }
+    foreach ($i in (Get-CachedItems)) { if ($h.ContainsKey($i.Cat)) { $h[$i.Cat][0]++; $h[$i.Cat][1] += $i.Size } }
+    $Script:Cache['counts'] = $h
+    return $h
+}
+
+function Get-Info {
+    if ($Script:Cache.ContainsKey('info')) { return $Script:Cache['info'] }
+    $i = @{
+        Launch = @(@(Get-LaunchConfigs) | Where-Object { $_.Value })
+        Vortex = [bool](Get-ChildItem -LiteralPath $Script:Game -Filter 'vortex.deployment*.json' -Force -ErrorAction SilentlyContinue)
+        UE = Get-UE4SSInfo
+    }
+    $Script:Cache['info'] = $i
+    return $i
+}
+
+function Get-CleanupList {
+    if (-not $Script:Cache.ContainsKey('cleanups')) {
+        $l = New-Object System.Collections.Generic.List[object]
+        foreach ($d in @(Get-Cleanups)) {
+            $m = ConvertFrom-Json (Get-Content -LiteralPath (Join-Path $d.FullName 'manifest.json') -Raw)
+            $l.Add([pscustomobject]@{ Name = $d.Name.Substring(8); Path = $d.FullName; Count = @($m).Count })
+        }
+        $Script:Cache['cleanups'] = $l
+    }
+    return , $Script:Cache['cleanups']
 }
 
 function Txt($Parts, [int]$Width) {
@@ -1117,16 +1163,14 @@ function Fit($Text, [int]$Width) {
 
 function Wrap($Text, [int]$Width) {
     $out = New-Object System.Collections.Generic.List[string]
-    foreach ($para in ([string]$Text -split "`n")) {
-        $line = ''
-        foreach ($word in ($para -split ' ')) {
-            if ($line.Length -eq 0) { $line = $word }
-            elseif ($line.Length + 1 + $word.Length -le $Width) { $line += ' ' + $word }
-            else { $out.Add($line); $line = $word }
-            while ($line.Length -gt $Width) { $out.Add($line.Substring(0, $Width)); $line = $line.Substring($Width) }
-        }
-        $out.Add($line)
+    $line = ''
+    foreach ($word in ([string]$Text -split ' ')) {
+        if ($line.Length -eq 0) { $line = $word }
+        elseif ($line.Length + 1 + $word.Length -le $Width) { $line += ' ' + $word }
+        else { $out.Add($line); $line = $word }
+        while ($line.Length -gt $Width) { $out.Add($line.Substring(0, $Width)); $line = $line.Substring($Width) }
     }
+    $out.Add($line)
     return , $out
 }
 
@@ -1137,258 +1181,194 @@ function PNew {
     $Script:PCurW = 0
 }
 function PT($Text, $Color) { $Script:PCur.Add([string]$Text); $Script:PCur.Add([string]$Color); $Script:PCurW += ([string]$Text).Length }
-function PL { $Script:PLines.Add($Script:PCur.ToArray()); $Script:PCur = New-Object System.Collections.Generic.List[object]; $Script:PCurW = 0 }
-function PBlank { PL }
+function PL { $Script:PLines.Add($Script:PCur.ToArray()); $Script:PCur.Clear(); $Script:PCurW = 0 }
 function PHead($Text) { PT ($Text.ToUpper()) ($Pal.A + $Pal.Bold); PL }
-function PWrap($Text, $Color, [int]$Indent = 0) {
-    foreach ($l in (Wrap $Text ($Script:CW - $Indent))) { PT ((' ' * $Indent) + $l) $Color; PL }
-}
+function PWrap($Text, $Color, [int]$Indent = 0) { foreach ($l in (Wrap $Text ($Script:CW - $Indent))) { PT ((' ' * $Indent) + $l) $Color; PL } }
+
 function PItem($Label, [scriptblock]$Action, $Help = '', $Kind = 'row', $Parts = $null, $Arg = $null) {
     $idx = $Script:PItems.Count
-    $focus = ($Script:Focus -eq 'panel' -and $Script:PanelSel -eq $idx -and -not $Script:Busy)
-    $hover = ($Script:HoverPanel -eq $idx)
+    $sel = ($Script:Kb -and $Script:Focus -eq 'panel' -and $Script:PanelSel -eq $idx -and -not $Script:Busy)
+    $hov = ($Script:HoverPanel -eq $idx -and -not $Script:Busy)
     $text = [string]$Label
     if ($Kind -eq 'button') {
         $text = ' ' + $text + ' '
-        if ($focus) { PT $text ($Pal.BY + $Pal.K + $Pal.Bold) }
-        elseif ($hover) { PT $text ($Pal.BA + $Pal.K + $Pal.Bold) }
+        if ($sel) { PT $text ($Pal.BY + $Pal.K + $Pal.Bold) }
+        elseif ($hov) { PT $text ($Pal.BA + $Pal.K + $Pal.Bold) }
         else { PT $text ($Pal.BS + $Pal.Y + $Pal.Bold) }
     } else {
-        if ($focus) { PT $text ($Pal.BY + $Pal.K) }
-        elseif ($hover) { PT $text ($Pal.BH + $Pal.W) }
-        elseif ($Parts) { for ($i = 0; $i + 1 -lt $Parts.Count; $i += 2) { PT $Parts[$i] $Parts[$i + 1] } }
-        else { PT $text $Pal.T }
+        $bg = if ($sel -or $hov) { $Pal.BH } else { '' }
+        if (-not $Parts) { $Parts = @($text, $Pal.T) }
+        for ($i = 0; $i + 1 -lt $Parts.Count; $i += 2) { PT $Parts[$i] ($bg + $Parts[$i + 1]) }
     }
     $Script:PItems.Add([pscustomobject]@{ Line = $Script:PLines.Count; Col = $Script:PCurW - $text.Length; Len = $text.Length; Action = $Action; Help = $Help; Arg = $Arg })
 }
 
-function Check-Row($On, $Name, $Right, [int]$Width) {
+function Row-Check($On, $Name, $Right, $Lit, $Help, [scriptblock]$Action, $Arg, $RightColor = $null) {
     $box = if ($On) { $Gl.On } else { $Gl.Off }
-    $nw = [Math]::Max(8, $Width - 2 - $Right.Length - 1)
-    return ($box + ' ' + (Fit $Name $nw) + ' ' + $Right)
+    $nw = [Math]::Max(8, $Script:CW - 3 - $Right.Length)
+    $mid = ' ' + (Fit $Name $nw) + ' '
+    $nameC = if (-not $On) { $Pal.D } elseif ($Lit) { $Pal.W } else { $Pal.T }
+    if (-not $RightColor) { $RightColor = if ($Lit) { $Pal.Y } else { $Pal.DD } }
+    PItem ($box + $mid + $Right) $Action $Help 'row' @($box, $(if ($On) { $Pal.G } else { $Pal.DD }), $mid, $nameC, $Right, $RightColor) $Arg
+    PL
 }
 
-function View-Clean {
-    if (-not $Script:Game) { View-NoGame; return 'Clean my game' }
-    $items = Get-CachedItems
-    PWrap 'Moves mods out so the game runs like a fresh install. Nothing is deleted: everything goes to a dated folder on your Desktop and Undo a cleanup puts it back.' $Pal.D
-    PBlank
-    PHead 'What to move'
-    foreach ($cat in $AllCats) {
-        $o = $Options | Where-Object { $_.Key -eq $cat }
-        $set = @($items | Where-Object { $_.Cat -eq $cat })
-        $size = ($set | Measure-Object -Property Size -Sum).Sum
-        if (-not $size) { $size = 0 }
-        $right = ('{0,3} item(s) {1,9}' -f $set.Count, (Fmt-Size $size))
-        $label = Check-Row $o.On $o.Title $right $Script:CW
-        $boxC = if ($o.On) { $Pal.G } else { $Pal.DD }
-        $nameC = if (-not $o.On) { $Pal.D } elseif ($set.Count) { $Pal.W } else { $Pal.T }
-        $cntC = if ($set.Count) { $Pal.Y } else { $Pal.DD }
-        $parts = @($label.Substring(0, 2), $boxC, $label.Substring(2, $label.Length - 2 - $right.Length), $nameC, $right, $cntC)
-        PItem $label { param($x) Toggle-Opt $x } $o.Help 'row' $parts $cat
-        PL
-    }
-    PBlank
-    PHead 'Also'
-    foreach ($k2 in @('list', 'report', 'launch', 'steam', 'ue4ss')) {
-        $o = $Options | Where-Object { $_.Key -eq $k2 }
-        $label = Check-Row $o.On $o.Title '' $Script:CW
-        $boxC = if ($o.On) { $Pal.G } else { $Pal.DD }
-        $parts = @($label.Substring(0, 2), $boxC, $label.Substring(2), $(if ($o.On) { $Pal.T } else { $Pal.D }))
-        PItem $label { param($x) Toggle-Opt $x } $o.Help 'row' $parts $k2
-        PL
-    }
-    foreach ($c in @(Get-LaunchConfigs)) { PBlank; PT ('Steam launch options: ' + $c.Value) $Pal.C; PL }
-    if (Get-ChildItem -LiteralPath $Script:Game -Filter 'vortex.deployment*.json' -Force -ErrorAction SilentlyContinue) {
-        PBlank
-        PWrap 'Vortex manages this game. Open Vortex, click Purge on the Mods page and close it first, or Vortex puts the mods straight back.' $Pal.R
-    }
-    PBlank
-    PItem 'START CLEANING' { Run-Op 'Cleaning' { Invoke-Clean } } 'Move everything ticked above.' 'button'
-    PT '   ' ''
-    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } 'Look at the game folder again.' 'button'
-    PL
-    return 'Clean my game'
-}
+function Gap { PT '  ' '' }
 
 function Toggle-Opt($Key) {
-    $o = $Options | Where-Object { $_.Key -eq $Key }
-    $o.On = -not $o.On
+    $OptMap[$Key].On = -not $OptMap[$Key].On
     Save-Settings
 }
 
-function View-Mods {
-    if (-not $Script:Game) { View-NoGame; return 'Mods' }
-    $mods = Get-CachedMods
-    $b = Get-BuildDate
-    PWrap ('Click a mod to turn it on or off. Pak mods that are off wait in ' + (Mask $DisabledRoot) + ' until you turn them back on.') $Pal.D
-    if ($b) { PT ('Last game update: ' + $b.ToString('yyyy-MM-dd') + '.  ') $Pal.D; PT ('! = made before it') $Pal.O; PL }
-    if (Get-ChildItem -LiteralPath $Script:Game -Filter 'vortex.deployment*.json' -Force -ErrorAction SilentlyContinue) {
-        PWrap 'Vortex manages this game: changes made here show up in Vortex as external changes. For Vortex mods, use Vortex.' $Pal.Y
+function Toggle-Mod($M) {
+    $err = Set-ModOn $M (-not $M.On)
+    Invalidate
+    if ($err) { Toast $err 'Red' } elseif ($M.On) { Toast ('Off: ' + $M.Name) 'Yellow' } else { Toast ('On: ' + $M.Name) }
+}
+
+function Open-Out {
+    New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null
+    if (-not $Test) { Start-Process explorer.exe $OutRoot }
+}
+
+function View-Clean {
+    $cnt = Get-Counts
+    $info = Get-Info
+    PHead 'Move out'
+    foreach ($cat in $AllCats) {
+        $o = $OptMap[$cat]
+        $n = $cnt[$cat][0]
+        $right = if ($n) { '{0,4}  {1,9}' -f $n, (Fmt-Size $cnt[$cat][1]) } else { 'none'.PadLeft(15) }
+        Row-Check $o.On $o.Title $right ($n -gt 0) $o.Help { param($x) Toggle-Opt $x } $cat
     }
-    foreach ($grp in @(@{ K = 'pak'; T = 'Pak mods' }, @{ K = 'lua'; T = 'UE4SS Lua mods' })) {
-        $set = @($mods | Where-Object { $_.Kind -eq $grp.K } | Sort-Object @{ Expression = { -not $_.On } }, Name)
-        PBlank
-        PHead ($grp.T + '  (' + @($set | Where-Object { $_.On }).Count + ' on, ' + @($set | Where-Object { -not $_.On }).Count + ' off)')
-        if ($set.Count -eq 0) { PT 'none' $Pal.DD; PL; continue }
+    PL
+    PHead 'Also'
+    foreach ($k in @('list', 'report', 'launch', 'steam', 'ue4ss')) {
+        $o = $OptMap[$k]
+        Row-Check $o.On $o.Title '' $true $o.Help { param($x) Toggle-Opt $x } $k
+    }
+    foreach ($c in $info.Launch) { PL; PT 'Launch options: ' $Pal.D; PT $c.Value $Pal.C; PL }
+    if ($info.Vortex) { PL; PT 'Vortex: click Purge in Vortex and close it first.' $Pal.R; PL }
+    PL
+    PItem 'START CLEANING' { Run-Op 'Cleaning' { Invoke-Clean } } 'Move everything ticked.' 'button'
+    Gap
+    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } '' 'button'
+    PL
+}
+
+function View-Mods {
+    $mods = Get-CachedMods
+    $anyOld = $false
+    foreach ($grp in @(@('pak', 'Pak mods'), @('lua', 'UE4SS Lua mods'))) {
+        $set = @($mods | Where-Object { $_.Kind -eq $grp[0] } | Sort-Object Name)
+        $on = @($set | Where-Object { $_.On }).Count
+        if ($grp[0] -eq 'lua') { PL }
+        PT $grp[1].ToUpper() ($Pal.A + $Pal.Bold); PT ("  $on/$($set.Count) on") $Pal.D; PL
+        if (-not $set.Count) { PT 'none' $Pal.DD; PL; continue }
         foreach ($m in $set) {
+            if ($m.Old) { $anyOld = $true }
             $date = if ($m.Date) { $m.Date.ToLocalTime().ToString('yyyy-MM-dd') } else { '' }
-            $flag = if ($m.Old) { '!' } elseif ($m.BuiltIn) { '*' } else { ' ' }
-            $right = ('{0,9}  {1,10} {2}' -f (Fmt-Size $m.Size), $date, $flag)
-            $label = Check-Row $m.On $m.Name $right $Script:CW
-            $boxC = if ($m.On) { $Pal.G } else { $Pal.DD }
-            $nameC = if ($m.On) { $Pal.T } else { $Pal.D }
-            $flagC = if ($m.Old) { $Pal.O } else { $Pal.DD }
-            $parts = @($label.Substring(0, 2), $boxC, $label.Substring(2, $label.Length - 2 - $right.Length), $nameC, $right.Substring(0, $right.Length - 1), $Pal.D, $flag, $flagC)
-            $help = if ($m.Old) { 'Made before the last game update. Old pak mods are the most common crash cause.' } elseif ($m.BuiltIn) { 'Comes with UE4SS.' } elseif ($m.Kind -eq 'lua') { 'UE4SS Lua mod.' } else { 'Pak mod in ' + $m.Where + '.' }
-            PItem $label { param($mm) $err = Set-ModOn $mm (-not $mm.On); Invalidate; if ($err) { Toast $err 'Red' } elseif ($mm.On) { Toast ('Turned off: ' + $mm.Name) 'Yellow' } else { Toast ('Turned on: ' + $mm.Name) 'Green' } } $help 'row' $parts $m
-            PL
+            $right = '{0,9}  {1,10} {2}' -f (Fmt-Size $m.Size), $date, $(if ($m.Old) { '!' } else { ' ' })
+            $help = if ($m.Old) { 'Older than the last game update.' } elseif ($m.BuiltIn) { 'Comes with UE4SS.' } else { '' }
+            Row-Check $m.On $m.Name $right $false $help { param($x) Toggle-Mod $x } $m $(if ($m.Old) { $Pal.O } else { $Pal.DD })
         }
     }
-    PBlank
-    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } 'Look at the game folder again.' 'button'
-    PT '   ' ''
-    PItem 'Save mod list' { $p = Join-Path $OutRoot ('Mod list ' + (Stamp) + '.txt'); Write-ModList (Get-CachedItems) $p; Toast ('Saved ' + (Split-Path $p -Leaf)) } 'Write a .txt of every mod into the output folder.' 'button'
+    if ($anyOld) { PL; PT '! = older than the last game update' $Pal.O; PL }
     PL
-    return 'Mods'
+    PItem 'Save mod list' { $p = Join-Path $OutRoot ('Mod list ' + (Stamp) + '.txt'); New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null; Write-ModList (Get-CachedItems) $p; Toast ('Saved ' + (Split-Path $p -Leaf)) } 'Into the output folder on your Desktop.' 'button'
+    Gap
+    PItem 'Rescan' { Invalidate; Toast 'Rescanned.' } '' 'button'
+    PL
 }
 
 function View-Conflicts {
-    if (-not $Script:Game) { View-NoGame; return 'Conflicts' }
-    PWrap 'Lists mods that replace the same game files. Only one of them can win, so the other one partly does nothing, or the mix breaks things.' $Pal.D
-    if (-not (Test-Path -LiteralPath (Join-Path $ToolsDir 'repak.exe'))) {
-        PBlank
-        PWrap 'The first scan downloads repak (free, open source, about 2 MB) from its official GitHub release to read the pak files. It is checked against a known fingerprint before use.' $Pal.DD
-    }
-    PBlank
-    PItem $(if ($null -eq $Script:Conflicts) { 'SCAN FOR CONFLICTS' } else { 'SCAN AGAIN' }) { Run-Op 'Scanning for conflicts' { $Script:Conflicts = Find-Conflicts } 'conflicts' } 'Read every pak mod that is on and compare what they contain.' 'button'
+    PItem $(if ($null -eq $Script:Conflicts) { 'SCAN' } else { 'SCAN AGAIN' }) { Run-Op 'Scanning for conflicts' { $Script:Conflicts = Find-Conflicts } 'conflicts' } 'Compare the pak mods that are on.' 'button'
     PL
-    if ($null -ne $Script:Conflicts) {
-        PBlank
-        if ($Script:Conflicts.Count -eq 0) { PT ($Gl.Dot + ' No conflicts. No two mods replace the same file.') $Pal.G; PL }
-        foreach ($c in $Script:Conflicts) {
-            PT ($Gl.Dot + ' ') $Pal.O
-            PT ($c.Mods -join '  vs  ') ($Pal.W + $Pal.Bold)
-            PL
-            PT ('  ' + $c.Count + ' shared file(s). Probably wins: ') $Pal.D
-            PT $c.Winner $Pal.Y
-            PL
-            foreach ($s in $c.Samples) { PT ('    ' + (Fit $s ($Script:CW - 4)).TrimEnd()) $Pal.DD; PL }
-        }
-        if ($Script:Conflicts.Count) {
-            PBlank
-            PWrap 'Probably wins = loads last: a name ending in _P beats one without, then the name that sorts last. If two mods fight, keep the one you want and turn the other off on the Mods page.' $Pal.D
-        }
+    if ($null -eq $Script:Conflicts) { return }
+    PL
+    if (-not $Script:Conflicts.Count) { PT 'No conflicts.' $Pal.G; PL; return }
+    foreach ($c in $Script:Conflicts) {
+        PT ($Gl.Dot + ' ') $Pal.O; PT ($c.Mods -join '  vs  ') ($Pal.W + $Pal.Bold); PL
+        PT ('  ' + $c.Count + ' shared files, ') $Pal.D; PT $c.Winner $Pal.Y; PT ' wins' $Pal.D; PL
+        PL
     }
-    return 'Conflicts'
 }
 
 function View-Diag {
-    if (-not $Script:Game) { View-NoGame; return 'Diagnose a crash' }
-    PWrap 'Reads the newest crash report, the game log and the UE4SS log, and checks your mods for the usual crash causes.' $Pal.D
-    PBlank
-    PItem 'RUN CHECKS' { Run-Op 'Checking' { Step 'Reading crash reports, logs and mods'; $Script:Findings = Get-Diagnosis; Say ("$($Script:Findings.Count) finding(s).") 'Green' } 'diag' } 'Look for known crash causes.' 'button'
-    PT '  ' ''
-    PItem 'COPY FOR AI' { Copy-AI } 'Copy a ready-made question with your logs and mod list. Paste it into ChatGPT, Claude or similar.' 'button'
-    PT '  ' ''
-    PItem 'Crash report' { Run-Op 'Making a crash report' { Step 'Making a crash report'; $p = Join-Path $OutRoot ('Crash report ' + (Stamp) + '.zip'); New-Report (Get-CachedItems) $p; Say ('Saved ' + $p) 'Green' } } 'Zip the log and newest crash to send to someone.' 'button'
+    PItem 'RUN CHECKS' { Run-Op 'Checking' { $Script:Findings = Get-Diagnosis } 'diag' } '' 'button'
+    Gap
+    PItem 'COPY FOR AI' { Copy-AI } 'Your mods, crash and logs as a question. Paste into any AI chat.' 'button'
+    Gap
+    PItem 'Crash report' { Run-Op 'Making a crash report' { Step 'Making a crash report'; $p = Join-Path $OutRoot ('Crash report ' + (Stamp) + '.zip'); New-Report (Get-CachedItems) $p; Say ('Saved ' + (Split-Path $p -Leaf)) 'Green' } } 'Zip the log and newest crash.' 'button'
     PL
-    if ($Script:Findings) {
-        foreach ($x in $Script:Findings) {
-            PBlank
-            $c = switch ($x.Sev) { 'high' { $Pal.R } 'warn' { $Pal.O } 'ok' { $Pal.G } default { $Pal.C } }
-            PT ($Gl.Dot + ' ') $c
-            PT $x.Title ($Pal.W + $Pal.Bold)
-            PL
-            PWrap $x.Detail $Pal.T 2
-        }
+    foreach ($x in @($Script:Findings)) {
+        if (-not $x) { continue }
+        PL
+        $c = switch ($x.Sev) { 'high' { $Pal.R } 'warn' { $Pal.O } 'ok' { $Pal.G } default { $Pal.C } }
+        PT ($Gl.Dot + ' ') $c; PT $x.Title ($Pal.W + $Pal.Bold); PL
+        PWrap $x.Detail $Pal.D 2
     }
-    PBlank
-    PWrap 'Copy for AI replaces your Windows user name in paths before copying. Read it before you paste it anywhere.' $Pal.DD
-    return 'Diagnose a crash'
 }
 
 function Copy-AI {
     try {
         $t = Build-AIPrompt
         New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null
-        $p = Join-Path $OutRoot ('AI prompt ' + (Stamp) + '.txt')
-        Set-Content -LiteralPath $p -Value $t -Encoding UTF8
+        Set-Content -LiteralPath (Join-Path $OutRoot ('AI prompt ' + (Stamp) + '.txt')) -Value $t -Encoding UTF8
         if (-not $Test) { Set-Clipboard -Value $t }
-        Toast ('Copied. Paste it into your AI chat. Also saved as ' + (Split-Path $p -Leaf)) 'Green'
+        Toast 'Copied. Paste it into your AI chat.'
     } catch { Toast ('Could not build it: ' + $_.Exception.Message) 'Red' }
 }
 
 function View-UE4SS {
-    if (-not $Script:Game) { View-NoGame; return 'UE4SS' }
-    $u = Get-UE4SSInfo
-    PWrap 'UE4SS loads Lua mods and Blueprint mods (LogicMods). Ready or Not needs it set for Unreal 5.3.' $Pal.D
-    PBlank
+    $u = (Get-Info).UE
     if ($u) {
-        PT 'Installed:  ' $Pal.D; PT $u.Version $Pal.G; PL
-        PT 'Loader:     ' $Pal.D; if ($u.Loader) { PT 'dwmapi.dll present' $Pal.G } else { PT 'dwmapi.dll missing, UE4SS will not start' $Pal.R }; PL
-    } else {
-        PT 'Not installed.' $Pal.Y; PL
-    }
-    PBlank
-    PItem 'INSTALL UE4SS 4.0.0' { Run-Op 'Installing UE4SS' { Install-UE4SS | Out-Null } } 'Downloads the official RE-UE4SS 4.0.0 release, checks it, sets it up for 5.3. An old UE4SS is moved out first.' 'button'
+        PT 'Installed  ' $Pal.D; PT $u.Version $Pal.G; PL
+        if (-not $u.Loader) { PT 'dwmapi.dll is missing, so UE4SS will not load.' $Pal.R; PL }
+    } else { PT 'Not installed.' $Pal.D; PL }
     PL
-    PBlank
-    PWrap 'Put UE4SS_v4.0.0.zip next to this file to install without internet.' $Pal.DD
-    return 'UE4SS'
+    PItem 'INSTALL UE4SS 4.0.0' { Run-Op 'Installing UE4SS' { Install-UE4SS | Out-Null } } 'Official release, set up for Ready or Not. An old one is moved out first.' 'button'
+    PL
 }
 
 function View-Restore {
-    $list = @(Get-Cleanups)
-    PWrap 'Pick a cleanup, then put it back. Files the game already has a newer copy of are skipped.' $Pal.D
-    PBlank
-    if ($list.Count -eq 0) { PT 'No cleanups yet.' $Pal.Y; PL; return 'Undo a cleanup' }
+    $list = Get-CleanupList
+    if (-not $list.Count) { PT 'No cleanups yet.' $Pal.D; PL }
     for ($i = 0; $i -lt $list.Count; $i++) {
-        $d = $list[$i]
-        $n = @(ConvertFrom-Json (Get-Content -LiteralPath (Join-Path $d.FullName 'manifest.json') -Raw)).Count
-        $sel = ($Script:RestorePick -eq $i)
-        $label = Check-Row $sel ($d.Name.Substring(8)) ("$n item(s)") $Script:CW
-        PItem $label { param($x) $Script:RestorePick = $x } $d.FullName 'row' @($label, $(if ($sel) { $Pal.Y } else { $Pal.T })) $i
-        PL
+        $on = ($Script:RestorePick -eq $i)
+        Row-Check $on $list[$i].Name ("$($list[$i].Count) items") $on '' { param($x) $Script:RestorePick = $x } $i
     }
+    PL
     if ($Script:RestorePick -ge 0 -and $Script:RestorePick -lt $list.Count) {
-        PBlank
-        $pick = $list[$Script:RestorePick].FullName
-        PItem 'PUT IT BACK' { param($x) $Script:RestoreDir = $x; Run-Op 'Putting a cleanup back' { Invoke-Restore $Script:RestoreDir } } 'Move everything from this cleanup back into the game.' 'button' $null $pick
-        PL
+        PItem 'PUT IT BACK' { param($x) $Script:RestoreDir = $x; Run-Op 'Putting a cleanup back' { Invoke-Restore $Script:RestoreDir } } '' 'button' $null $list[$Script:RestorePick].Path
+        Gap
     }
-    return 'Undo a cleanup'
+    PItem 'Open folder' { Open-Out } '' 'button'
+    PL
 }
 
 function View-Game {
-    PWrap 'The Ready or Not folder this works on. It is found on its own in any Steam library.' $Pal.D
-    PBlank
-    if ($Script:Game) { PT $Script:Game $Pal.G } else { PT 'Not found yet.' $Pal.R }
+    if ($Script:Game) { PT $Script:Game $Pal.G } else { PT 'Not found.' $Pal.R }
     PL
-    PBlank
+    PL
     if ($Script:Edit) {
-        PT 'Paste or type the folder, then Enter:' $Pal.Y; PL
-        $field = Fit ($Script:EditText + [char]0x2588) $Script:CW
-        if ($Script:EditText.Length + 1 -gt $Script:CW) { $field = ($Script:EditText + [char]0x2588).Substring($Script:EditText.Length + 1 - $Script:CW) }
-        PT $field ($Pal.BH + $Pal.W); PL
-        PT 'Enter = use it   Esc = cancel   Ctrl+V or right-click = paste' $Pal.DD; PL
-        return 'Game folder'
+        $f = $Script:EditText + $Gl.Full
+        if ($f.Length -gt $Script:CW) { $f = $f.Substring($f.Length - $Script:CW) }
+        PT (Fit $f $Script:CW) ($Pal.BH + $Pal.W); PL
+        return
     }
-    PItem 'Find it again' { $Script:SavedGame = $null; $g = Find-Game; if ($g) { $Script:Game = $g; Save-Settings; Invalidate; Toast 'Found it.' } else { Toast 'Not found. Use Browse or Type it.' 'Red' } } 'Search the Steam libraries.' 'button'
-    PT '  ' ''
-    PItem 'Browse...' { Browse-Game } 'Pick the folder in a Windows folder picker.' 'button'
-    PT '  ' ''
-    PItem 'Type or paste' { $Script:Edit = $true; $Script:EditText = '' } 'Enter the folder path by hand.' 'button'
+    PItem 'Find it' { $g = Find-Game; if ($g) { [void](Set-GamePath $g) } else { Toast 'Not found.' 'Red' } } 'Search the Steam libraries.' 'button'
+    Gap
+    PItem 'Browse' { Browse-Game } '' 'button'
+    Gap
+    PItem 'Paste a path' { $Script:Edit = $true; $Script:EditText = '' } '' 'button'
     PL
-    PBlank
-    PWrap 'In Steam: right-click Ready or Not > Manage > Browse local files shows the folder.' $Pal.DD
-    return 'Game folder'
 }
 
 function Set-GamePath($Path) {
     $p = ([string]$Path).Trim().Trim('"')
     if (Test-Game $p) { $Script:Game = $p; Save-Settings; Invalidate; $Script:Conflicts = $null; $Script:Findings = $null; Toast 'Game folder set.'; return $true }
-    Toast 'That folder has no ReadyOrNot\Binaries\Win64 in it.' 'Red'
+    Toast 'No ReadyOrNot\Binaries\Win64 in that folder.' 'Red'
     return $false
 }
 
@@ -1400,78 +1380,48 @@ function Browse-Game {
         $owner = New-Object System.Windows.Forms.Form -Property @{ TopMost = $true }
         if ($d.ShowDialog($owner) -eq 'OK') { [void](Set-GamePath $d.SelectedPath) }
         $owner.Dispose()
-    } catch { Toast 'The folder picker did not open. Use Type or paste.' 'Red' }
+    } catch { Toast 'The folder picker did not open.' 'Red' }
     $Script:Prev = $null
-}
-
-function View-Out {
-    PWrap 'Cleanups, mod lists, crash reports and AI prompts are saved here:' $Pal.D
-    PBlank
-    PT $OutRoot $Pal.G; PL
-    PBlank
-    PItem 'OPEN FOLDER' { New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null; if (-not $Test) { Start-Process explorer.exe $OutRoot } } 'Open it in Explorer.' 'button'
-    PL
-    if (Test-Path -LiteralPath $OutRoot) {
-        PBlank
-        PHead 'Latest'
-        foreach ($f in (Get-ChildItem -LiteralPath $OutRoot -Force | Sort-Object LastWriteTime -Descending | Select-Object -First 12)) {
-            PT ($f.LastWriteTime.ToString('yyyy-MM-dd HH:mm') + '  ') $Pal.D; PT $f.Name $Pal.T; PL
-        }
-    }
-    return 'Output folder'
-}
-
-function View-Quit {
-    PWrap 'Close the cleaner. Your options are saved.' $Pal.D
-    PBlank
-    PItem 'QUIT' { $Script:Quit = $true } 'Close the cleaner.' 'button'
-    PL
-    return 'Quit'
-}
-
-function View-NoGame {
-    PT 'Ready or Not was not found.' $Pal.R; PL
-    PBlank
-    PItem 'Set the game folder' { $Script:MenuSel = 6; $Script:View = 'game'; $Script:PanelSel = 0 } 'Go to Game folder.' 'button'
-    PL
 }
 
 function View-Log {
     if ($Script:Progress) {
         $done = $Script:Progress[0]; $total = [Math]::Max(1, $Script:Progress[1])
-        $bw = [Math]::Max(10, $Script:CW - 14)
+        $bw = $Script:CW - 12
         $fill = [int][Math]::Round($bw * [Math]::Min(1, $done / $total))
         PT ($Gl.Full * $fill) $Pal.Y; PT ($Gl.Shade * ($bw - $fill)) $Pal.DD; PT ('  ' + $done + '/' + $Script:Progress[1]) $Pal.D; PL
     }
     foreach ($l in $Script:Log) { PT (Fit $l[0] $Script:CW).TrimEnd() (LogColor $l[1]); PL }
-    if (-not $Script:Busy) {
-        PBlank
-        PItem 'BACK' { $Script:View = $Menu[$Script:MenuSel].Key; $Script:PanelSel = 0; $Script:Scroll = 0 } 'Back to the menu page.' 'button'
-        PT '  ' ''
-        PItem 'Open output folder' { New-Item -ItemType Directory -Force -Path $OutRoot | Out-Null; if (-not $Test) { Start-Process explorer.exe $OutRoot } } 'Open it in Explorer.' 'button'
-        PL
-    }
-    if ($Script:Busy) { return ($Script:LogTitle + ' ...') }
-    return $Script:LogTitle
+    if ($Script:Busy) { return }
+    PL
+    PItem 'BACK' { $Script:View = $Menu[$Script:MenuSel].Key; $Script:PanelSel = 0; $Script:Scroll = 0 } '' 'button'
+    Gap
+    PItem 'Open folder' { Open-Out } '' 'button'
+    PL
 }
 
 function Build-View {
     PNew
-    $title = switch ($Script:View) {
-        'log' { View-Log }
-        'clean' { View-Clean }
-        'mods' { View-Mods }
-        'conflicts' { View-Conflicts }
-        'diag' { View-Diag }
-        'ue4ss' { View-UE4SS }
-        'restore' { View-Restore }
-        'game' { View-Game }
-        'out' { View-Out }
-        'quit' { View-Quit }
+    $v = $Script:View
+    if ($v -eq 'log') { View-Log }
+    elseif (-not $Script:Game -and $v -in @('clean', 'mods', 'conflicts', 'diag', 'ue4ss')) {
+        PT 'Ready or Not was not found.' $Pal.R; PL; PL
+        PItem 'Set the game folder' { Select-Menu 6 } '' 'button'; PL
+    } else {
+        switch ($v) {
+            'clean' { View-Clean }
+            'mods' { View-Mods }
+            'conflicts' { View-Conflicts }
+            'diag' { View-Diag }
+            'ue4ss' { View-UE4SS }
+            'restore' { View-Restore }
+            'game' { View-Game }
+        }
     }
     if ($Script:PCur.Count) { PL }
     $Script:PanelItems = $Script:PItems.ToArray()
-    return [string]$title
+    if ($v -eq 'log') { if ($Script:Busy) { return ($Script:LogTitle + ' ...') }; return $Script:LogTitle }
+    return $Menu[$Script:MenuSel].Label
 }
 
 function Run-Op($Title, [scriptblock]$Body, $ReturnTo = '') {
@@ -1489,21 +1439,14 @@ function Run-Op($Title, [scriptblock]$Body, $ReturnTo = '') {
     $Script:Busy = $false
     $Script:Progress = $null
     Invalidate
-    if ($ok -and $ReturnTo) { $Script:View = $ReturnTo; $Script:Scroll = 0 }
     $Script:PanelSel = 0
+    if ($ok -and $ReturnTo) { $Script:View = $ReturnTo; $Script:Scroll = 0 } else { $Script:Scroll = 100000 }
     if ($Script:Console) { [RonCon]::Flush() }
-    Render
-}
-
-function Refresh-Status {
-    if ($Script:Sw.ElapsedMilliseconds - $Script:StatusAt -lt 2000) { return }
-    $Script:StatusAt = $Script:Sw.ElapsedMilliseconds
-    $Script:Status.Running = Test-Running
-    $Script:Status.Steam = Test-SteamOpen
+    $Script:Dirty = $true
 }
 
 function Get-BannerRows([int]$W) {
-    if ($Script:BannerW -eq $W -and $Script:BannerRows) { return $Script:BannerRows }
+    if ($Script:BannerW -eq $W) { return $Script:BannerRows }
     $rows = @()
     $aw = ($Art | Measure-Object -Property Length -Maximum).Maximum
     $pad = [Math]::Max(0, [int](($W - $aw) / 2))
@@ -1515,46 +1458,29 @@ function Get-BannerRows([int]$W) {
             $ch = $line[$x]
             if ($ch -eq ' ') { [void]$sb.Append(' '); continue }
             $t = ($r / 5.0) * 0.55 + ($x / [double]$aw) * 0.45
-            if ($ch -eq '#') {
-                $cr = 255
-                $cg = [int](232 - 150 * $t)
-                $cb = [int](70 - 40 * $t)
-                [void]$sb.Append((Fg $cr $cg $cb)).Append($ArtMap[$ch])
-            } else {
-                [void]$sb.Append((Fg ([int](150 - 40 * $t)) ([int](95 - 45 * $t)) 25)).Append($ArtMap[$ch])
-            }
+            if ($ch -eq '#') { [void]$sb.Append((Fg 255 ([int](232 - 150 * $t)) ([int](70 - 40 * $t)))).Append($ArtMap[$ch]) }
+            else { [void]$sb.Append((Fg ([int](150 - 40 * $t)) ([int](95 - 45 * $t)) 25)).Append($ArtMap[$ch]) }
         }
-        [void]$sb.Append($RST)
-        $vis = $pad + $aw
-        if ($vis -lt $W) { [void]$sb.Append(' ' * ($W - $vis)) }
+        [void]$sb.Append($RST).Append(' ' * [Math]::Max(0, $W - $pad - $aw))
         $rows += $sb.ToString()
     }
+    $sb = New-Object System.Text.StringBuilder
+    for ($x = 0; $x -lt $W; $x++) { if (([int][Math]::Floor($x / 4) -band 1) -eq 0) { [void]$sb.Append($Pal.BY + $Pal.K + '/') } else { [void]$sb.Append($Pal.BK + $Pal.DD + '/') } }
+    $rows += $sb.Append($RST).ToString()
     $Script:BannerW = $W
     $Script:BannerRows = $rows
     return $rows
-}
-
-function Hazard([int]$W, [int]$Shift) {
-    $sb = New-Object System.Text.StringBuilder
-    for ($x = 0; $x -lt $W; $x++) {
-        if (((($x + $Shift) / 4) -band 1) -eq 0) { [void]$sb.Append($Pal.BY + $Pal.K + '/') } else { [void]$sb.Append($Pal.BK + $Pal.DD + '/') }
-    }
-    [void]$sb.Append($RST)
-    return $sb.ToString()
 }
 
 function Box-Top($W, $Title, $Focused) {
     $bc = if ($Focused) { $Pal.Y } else { $Pal.DD }
     $t = ' ' + $Title + ' '
     if ($t.Length -gt $W - 4) { $t = $t.Substring(0, $W - 4) }
-    $ts = if ($Focused) { $Pal.BY + $Pal.K + $Pal.Bold } else { $Pal.A + $Pal.Bold }
-    return ($bc + $Gl.TL + $Gl.H + $RST + $ts + $t + $RST + $bc + ($Gl.H * ($W - 3 - $t.Length)) + $Gl.TR + $RST)
+    return ($bc + $Gl.TL + $Gl.H + $RST + $Pal.A + $Pal.Bold + $t + $RST + $bc + ($Gl.H * ($W - 3 - $t.Length)) + $Gl.TR + $RST)
 }
 function Box-Bottom($W, $Focused, $Note = '') {
     $bc = if ($Focused) { $Pal.Y } else { $Pal.DD }
-    if ($Note -and $Note.Length -lt $W - 6) {
-        return ($bc + $Gl.BL + ($Gl.H * ($W - 4 - $Note.Length)) + $RST + $Pal.D + $Note + $RST + $bc + $Gl.H + $Gl.BR + $RST)
-    }
+    if ($Note -and $Note.Length -lt $W - 6) { return ($bc + $Gl.BL + ($Gl.H * ($W - 4 - $Note.Length)) + $RST + $Pal.D + $Note + $RST + $bc + $Gl.H + $Gl.BR + $RST) }
     return ($bc + $Gl.BL + ($Gl.H * ($W - 2)) + $Gl.BR + $RST)
 }
 
@@ -1564,69 +1490,52 @@ function Build-Frame {
     $rows = New-Object 'string[]' $H
     $hits = New-Object System.Collections.Generic.List[object]
     for ($i = 0; $i -lt $H; $i++) { $rows[$i] = ' ' * $W }
-    if ($W -lt 84 -or $H -lt 22) {
-        $msg = "Make this window bigger: at least 84 x 22 (now $W x $H)."
-        $rows[[int]($H / 2)] = Txt @($msg, $Pal.Y) $W
+    if ($W -lt 84 -or $H -lt 24) {
+        $rows[[int]($H / 2)] = Txt @("  Make this window bigger ($W x $H, needs 84 x 24).", $Pal.Y) $W
         return @{ Rows = $rows; Hits = $hits }
     }
-    Refresh-Status
-    $big = ($H -ge 38 -and $W -ge 96)
-    $y = 0
-    $verTxt = 'v' + $Version + ' '
-    if ($big) {
-        $rows[1] = Txt @('  R E A D Y   O R   N O T  ', ($Pal.A + $Pal.Bold), (' ' * [Math]::Max(0, $W - 29 - $verTxt.Length)), '', $verTxt, $Pal.DD) $W
+    if ($H -ge 36 -and $W -ge 96) {
         $br = Get-BannerRows $W
-        for ($r = 0; $r -lt $br.Count; $r++) { $rows[2 + $r] = $br[$r] }
-        $rows[9] = Hazard $W 0
-        $y = 10
+        for ($r = 0; $r -lt $br.Count; $r++) { $rows[1 + $r] = $br[$r] }
+        $y = 8
     } else {
-        $rows[0] = Txt @(' RoN ', ($Pal.BY + $Pal.K + $Pal.Bold), ' MOD CLEANER ', ($Pal.BK + $Pal.Y + $Pal.Bold), (' ' * [Math]::Max(0, $W - 18 - $verTxt.Length)), '', $verTxt, $Pal.DD) $W
-        $rows[1] = Hazard $W 0
-        $y = 2
+        $rows[0] = Txt @(' RoN ', ($Pal.BY + $Pal.K + $Pal.Bold), ' MOD CLEANER', ($Pal.Y + $Pal.Bold)) $W
+        $y = 1
     }
-    $gp = if ($Script:Game) { $Script:Game } else { 'not found' }
-    $mods = $null
-    if ($Script:Game -and $Script:Cache.ContainsKey('mods')) { $mods = $Script:Cache['mods'] }
-    $right = @()
-    $rw = 0
-    $add = { param($t, $c) $script:rightParts += @($t, $c) }
     $rp = New-Object System.Collections.Generic.List[object]
-    if ($Script:Status.Running) { $rp.Add($Gl.Dot + ' GAME RUNNING'); $rp.Add($Pal.R) } else { $rp.Add($Gl.Dot + ' game closed'); $rp.Add($Pal.G) }
-    $rp.Add('   '); $rp.Add('')
-    if ($Script:Status.Steam) { $rp.Add($Gl.Dot + ' steam open'); $rp.Add($Pal.C) } else { $rp.Add($Gl.Dot + ' steam closed'); $rp.Add($Pal.D) }
-    if ($mods) {
-        $on = @($mods | Where-Object { $_.On }).Count
+    if ($Script:Status.Running) { $rp.Add('  ' + $Gl.Dot + ' game running'); $rp.Add($Pal.R) } else { $rp.Add('  ' + $Gl.Dot + ' game closed'); $rp.Add($Pal.G) }
+    if ($Script:Game) {
+        $mods = Get-CachedMods
+        $rp.Add('   ' + @($mods | Where-Object { $_.On }).Count + ' mods on'); $rp.Add($Pal.Y)
         $old = @($mods | Where-Object { $_.On -and $_.Old }).Count
-        $rp.Add('   '); $rp.Add('')
-        $rp.Add("$on mods on"); $rp.Add($Pal.Y)
-        if ($old) { $rp.Add("  $old outdated"); $rp.Add($Pal.O) }
+        if ($old) { $rp.Add("   $old outdated"); $rp.Add($Pal.O) }
     }
-    $rp.Add(' '); $rp.Add('')
+    $rp.Add('   v' + $Version + ' '); $rp.Add($Pal.DD)
+    $rw = 0
     for ($i = 0; $i -lt $rp.Count; $i += 2) { $rw += ([string]$rp[$i]).Length }
-    $gw = [Math]::Max(10, $W - $rw - 9)
-    $left = @(' GAME ', ($Pal.BA + $Pal.K + $Pal.Bold), ' ', '', (Fit $gp $gw), $(if ($Script:Game) { $Pal.T } else { $Pal.R }), ' ', '')
-    $rows[$y] = Txt ($left + $rp.ToArray()) $W
-    $y += 2
-    $MW = 26
+    $gp = if ($Script:Game) { $Script:Game } else { 'not found' }
+    $rows[$y] = Txt (@(' GAME ', ($Pal.BA + $Pal.K + $Pal.Bold), ' ', '', (Fit $gp ([Math]::Max(10, $W - $rw - 9))), $(if ($Script:Game) { $Pal.D } else { $Pal.R })) + $rp.ToArray()) $W
+    $top = $y + 2
+    $MW = 24
     $PW = $W - $MW - 3
-    $top = $y
     $bot = $H - 2
     $ih = $bot - $top - 1
     $menuFocus = ($Script:Focus -eq 'menu' -and -not $Script:Edit)
-    $panelFocus = -not $menuFocus
     $Script:CW = $PW - 4
     $title = Build-View
     $lines = $Script:PLines
     $items = $Script:PanelItems
     if ($Script:View -eq 'log' -and $Script:Busy) { $Script:Scroll = [Math]::Max(0, $lines.Count - $ih) }
-    if ($Script:Focus -eq 'panel' -and $items.Count -and $Script:PanelSel -lt $items.Count) {
+    if ($Script:Ensure -and $items.Count -and $Script:PanelSel -lt $items.Count) {
         $ln = $items[$Script:PanelSel].Line
         if ($ln -lt $Script:Scroll) { $Script:Scroll = $ln }
         if ($ln -ge $Script:Scroll + $ih) { $Script:Scroll = $ln - $ih + 1 }
     }
+    $Script:Ensure = $false
     $maxScroll = [Math]::Max(0, $lines.Count - $ih)
-    if ($Script:Scroll -gt $maxScroll) { $Script:Scroll = $maxScroll }
-    if ($Script:Scroll -lt 0) { $Script:Scroll = 0 }
+    $Script:Scroll = [Math]::Max(0, [Math]::Min($Script:Scroll, $maxScroll))
+    $byLine = @{}
+    for ($k = 0; $k -lt $items.Count; $k++) { $ln = $items[$k].Line; if (-not $byLine.ContainsKey($ln)) { $byLine[$ln] = New-Object System.Collections.Generic.List[int] }; $byLine[$ln].Add($k) }
     $thumbA = -1; $thumbB = -1
     if ($lines.Count -gt $ih) {
         $th = [Math]::Max(1, [int]($ih * $ih / $lines.Count))
@@ -1634,58 +1543,48 @@ function Build-Frame {
         $thumbB = $thumbA + $th - 1
     }
     $mb = if ($menuFocus) { $Pal.Y } else { $Pal.DD }
-    $pb = if ($panelFocus) { $Pal.Y } else { $Pal.DD }
+    $pb = if ($menuFocus) { $Pal.DD } else { $Pal.Y }
     $note = if ($lines.Count -gt $ih) { ' ' + ($Script:Scroll + 1) + '-' + [Math]::Min($lines.Count, $Script:Scroll + $ih) + ' of ' + $lines.Count + ' ' } else { '' }
-    for ($r = 0; $r -le $bot - $top; $r++) {
-        $yy = $top + $r
-        if ($r -eq 0) { $mPart = Box-Top $MW 'MENU' $menuFocus; $pPart = Box-Top $PW $title $panelFocus }
-        elseif ($yy -eq $bot) { $mPart = Box-Bottom $MW $menuFocus; $pPart = Box-Bottom $PW $panelFocus $note }
-        else {
-            $li = $r - 1
-            $mi = $li - 1
-            if ($mi -ge 0 -and $mi -lt $Menu.Count) {
-                $m = $Menu[$mi]
-                $num = if ($m.Key -eq 'quit') { 'Q' } else { [string]($mi + 1) }
-                $sel = ($Script:MenuSel -eq $mi)
-                $txt = '  ' + $num + '  ' + $m.Label
-                if ($sel -and $menuFocus) { $inner = Txt @((' ' + $Gl.Arrow + $txt.Substring(2)), ($Pal.BY + $Pal.K + $Pal.Bold)) ($MW - 2) }
-                elseif ($sel) { $inner = Txt @((' ' + $Gl.Arrow), $Pal.Y, ($txt.Substring(2)), ($Pal.BS + $Pal.Y + $Pal.Bold)) ($MW - 2) }
-                elseif ($Script:HoverMenu -eq $mi) { $inner = Txt @($txt, ($Pal.BH + $Pal.W)) ($MW - 2) }
-                else { $inner = Txt @(('  ' + $num), $Pal.DD, ('  ' + $m.Label), $Pal.T) ($MW - 2) }
-                $hits.Add(@{ Y = $yy; X1 = 2; X2 = $MW - 1; Kind = 'menu'; Index = $mi })
-            } elseif ($mi -eq $Menu.Count + 1 -and $Script:Busy) {
-                $sp = @('|', '/', '-', '\')[$Script:Spin % 4]
-                $inner = Txt @((' ' + $sp + ' working'), $Pal.Y) ($MW - 2)
-            } else { $inner = ' ' * ($MW - 2) }
-            $mPart = $mb + $Gl.V + $RST + $inner + $mb + $Gl.V + $RST
-            $pl = $Script:Scroll + $li
-            if ($pl -lt $lines.Count) { $content = Txt $lines[$pl] $Script:CW } else { $content = ' ' * $Script:CW }
-            $sbc = $pb + $Gl.V
-            if ($thumbA -ge 0) { if ($li -ge $thumbA -and $li -le $thumbB) { $sbc = $Pal.Y + $Gl.Full } else { $sbc = $Pal.DD + $Gl.Shade } }
-            $pPart = $pb + $Gl.V + $RST + ' ' + $content + ' ' + $sbc + $RST
-            for ($k = 0; $k -lt $items.Count; $k++) {
-                if ($items[$k].Line -eq $pl) {
-                    $x1 = $MW + 2 + 2 + $items[$k].Col
-                    $hits.Add(@{ Y = $yy; X1 = $x1; X2 = $x1 + $items[$k].Len - 1; Kind = 'item'; Index = $k })
-                }
-            }
-            if ($li -ge 0) { $hits.Add(@{ Y = $yy; X1 = $MW + 1; X2 = $W - 1; Kind = 'panel'; Index = -1 }) }
+    $blankIn = ' ' * ($MW - 2)
+    $blankC = ' ' * $Script:CW
+    for ($yy = $top; $yy -le $bot; $yy++) {
+        if ($yy -eq $top) { $rows[$yy] = ' ' + (Box-Top $MW 'MENU' $menuFocus) + ' ' + (Box-Top $PW $title (-not $menuFocus)) + ' '; continue }
+        if ($yy -eq $bot) { $rows[$yy] = ' ' + (Box-Bottom $MW $menuFocus) + ' ' + (Box-Bottom $PW (-not $menuFocus) $note) + ' '; continue }
+        $li = $yy - $top - 1
+        $mi = $li - 1
+        $inner = $blankIn
+        if ($mi -ge 0 -and $mi -lt $Menu.Count) {
+            $m = $Menu[$mi]
+            $num = if ($m.Key -eq 'quit') { 'Q' } else { [string]($mi + 1) }
+            if ($Script:MenuSel -eq $mi -and $menuFocus) { $inner = Txt @((' ' + $Gl.Arrow + $num + '  ' + $m.Label), ($Pal.BY + $Pal.K + $Pal.Bold)) ($MW - 2) }
+            elseif ($Script:MenuSel -eq $mi) { $inner = Txt @((' ' + $Gl.Arrow), $Pal.Y, ($num + '  ' + $m.Label), ($Pal.BS + $Pal.Y + $Pal.Bold)) ($MW - 2) }
+            elseif ($Script:HoverMenu -eq $mi) { $inner = Txt @(('  ' + $num + '  ' + $m.Label), ($Pal.BH + $Pal.W)) ($MW - 2) }
+            else { $inner = Txt @(('  ' + $num), $Pal.DD, ('  ' + $m.Label), $Pal.T) ($MW - 2) }
+            $hits.Add(@{ Y = $yy; X1 = 2; X2 = $MW - 1; Kind = 'menu'; Index = $mi })
         }
-        $rows[$yy] = ' ' + $mPart + ' ' + $pPart + ' '
+        $pl = $Script:Scroll + $li
+        $content = if ($pl -lt $lines.Count) { Txt $lines[$pl] $Script:CW } else { $blankC }
+        $sbc = $pb + $Gl.V
+        if ($thumbA -ge 0) { if ($li -ge $thumbA -and $li -le $thumbB) { $sbc = $Pal.Y + $Gl.Full } else { $sbc = $Pal.DD + $Gl.Shade } }
+        $rows[$yy] = ' ' + $mb + $Gl.V + $RST + $inner + $mb + $Gl.V + $RST + ' ' + $pb + $Gl.V + $RST + ' ' + $content + ' ' + $sbc + $RST + ' '
+        if ($byLine.ContainsKey($pl)) {
+            foreach ($k in $byLine[$pl]) { $x1 = $MW + 4 + $items[$k].Col; $hits.Add(@{ Y = $yy; X1 = $x1; X2 = $x1 + $items[$k].Len - 1; Kind = 'item'; Index = $k }) }
+        }
+        $hits.Add(@{ Y = $yy; X1 = $MW + 1; X2 = $W - 1; Kind = 'panel'; Index = -1 })
     }
     $foot = New-Object System.Collections.Generic.List[object]
-    $help = ''
-    if ($Script:Toast -and ($Script:Sw.ElapsedMilliseconds - $Script:Toast[2]) -lt 6000) {
-        $foot.Add(' ' + $Script:Toast[0] + ' '); $foot.Add(($(if ($Script:Toast[1] -eq 'Red') { $Pal.BR + $Pal.W } elseif ($Script:Toast[1] -eq 'Yellow') { $Pal.BA + $Pal.K } else { (Bk 30 90 55) + $Pal.W })))
+    if ($Script:Toast) {
+        $foot.Add(' ' + $Script:Toast[0] + ' ')
+        $foot.Add($(switch ($Script:Toast[1]) { 'Red' { $Pal.BR + $Pal.W } 'Yellow' { $Pal.BA + $Pal.K } default { $Pal.BG + $Pal.W } }))
     } else {
-        if ($panelFocus -and $items.Count -and $Script:PanelSel -lt $items.Count) { $help = $items[$Script:PanelSel].Help }
-        elseif ($Script:HoverPanel -ge 0 -and $Script:HoverPanel -lt $items.Count) { $help = $items[$Script:HoverPanel].Help }
+        if ($Script:Edit) { $keys = @(@('Enter', 'use'), @('Esc', 'cancel'), @('Ctrl+V', 'paste')) }
+        elseif ($menuFocus) { $keys = @(@(($Gl.Up + $Gl.Dn), 'move'), @('Enter', 'open'), @('1-7', 'jump'), @('Q', 'quit')) }
+        else { $keys = @(@(($Gl.Up + $Gl.Dn + $Gl.LR), 'move'), @('Enter', 'select'), @('Esc', 'back')) }
+        foreach ($k in $keys) { $foot.Add(' ' + $k[0] + ' '); $foot.Add($Pal.BH + $Pal.W); $foot.Add(' ' + $k[1] + '  '); $foot.Add($Pal.D) }
+        $help = ''
+        if ($Script:HoverPanel -ge 0 -and $Script:HoverPanel -lt $items.Count) { $help = $items[$Script:HoverPanel].Help }
+        elseif (-not $menuFocus -and $Script:Kb -and $Script:PanelSel -lt $items.Count) { $help = $items[$Script:PanelSel].Help }
         elseif ($menuFocus) { $help = $Menu[$Script:MenuSel].Help }
-        if ($Script:Edit) { $keys = @(@('Enter', 'use it'), @('Esc', 'cancel'), @('Ctrl+V', 'paste')) }
-        elseif ($menuFocus) { $keys = @(@(($Gl.Up + $Gl.Dn), 'move'), @('Enter', 'open'), @('1-8', 'jump'), @('Q', 'quit')) }
-        else { $keys = @(@(($Gl.Up + $Gl.Dn + $Gl.LR), 'move'), @('Enter', 'select'), @('Esc', 'menu'), @('PgUp/Dn', 'scroll')) }
-        foreach ($k in $keys) { $foot.Add(' ' + $k[0] + ' '); $foot.Add($Pal.BH + $Pal.W + $Pal.Bold); $foot.Add(' ' + $k[1] + '  '); $foot.Add($Pal.D) }
-        $foot.Add(' ' + $Gl.Dot + ' mouse works '); $foot.Add($Pal.DD)
         if ($help) { $foot.Add('  ' + $help); $foot.Add($Pal.A) }
     }
     $rows[$H - 1] = Txt (@(' ', '') + $foot.ToArray()) $W
@@ -1693,105 +1592,92 @@ function Build-Frame {
 }
 
 function Update-Size {
+    if (-not $Script:Console) { return }
     $w = $Script:W; $h = $Script:H
-    if ($Script:Console) {
-        try { $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch {}
-    }
+    try { $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch {}
     if ($w -ne $Script:W -or $h -ne $Script:H) {
         $Script:W = $w; $Script:H = $h; $Script:Prev = $null
-        if ($Script:Console) { [Console]::Out.Write("$Esc[2J") }
+        [Console]::Out.Write("$Esc[2J")
     }
 }
 
 function Render {
     Update-Size
-    $Script:Spin++
     $f = Build-Frame
     $sb = New-Object System.Text.StringBuilder
     for ($y = 0; $y -lt $f.Rows.Count; $y++) {
-        if ($null -eq $Script:Prev -or $y -ge $Script:Prev.Count -or $Script:Prev[$y] -ne $f.Rows[$y]) {
-            [void]$sb.Append("$Esc[$($y + 1);1H").Append($f.Rows[$y])
-        }
+        if ($null -eq $Script:Prev -or $y -ge $Script:Prev.Count -or $Script:Prev[$y] -ne $f.Rows[$y]) { [void]$sb.Append("$Esc[$($y + 1);1H").Append($f.Rows[$y]) }
     }
     if ($sb.Length) {
         if ($Script:Console) { [Console]::Out.Write($sb.ToString()); [Console]::Out.Flush() }
         elseif ($env:RON_FRAMES) {
             $plain = ($f.Rows | ForEach-Object { $_ -replace "$Esc\[[0-9;?]*[A-Za-z]", '' }) -join "`n"
-            [IO.File]::AppendAllText($env:RON_FRAMES, "=== frame $($Script:Spin)`n" + $plain + "`n", [Text.Encoding]::UTF8)
+            [IO.File]::AppendAllText($env:RON_FRAMES, "=== frame`n" + $plain + "`n", [Text.Encoding]::UTF8)
         }
     }
     $Script:Prev = $f.Rows
     $Script:Hits = $f.Hits
     $Script:LastDraw = $Script:Sw.ElapsedMilliseconds
+    $Script:Dirty = $false
 }
 
-function Render-Soon {
-    if ($Script:Sw.ElapsedMilliseconds - $Script:LastDraw -ge 60) { Render }
+function Render-Soon { if ($Script:Sw.ElapsedMilliseconds - $Script:LastDraw -ge 80) { Render } }
+
+function Queue-Event {
+    $t = [string]$Script:KeyQueue.Dequeue()
+    $p = $t -split ':'
+    switch ($p[0]) {
+        'click' { return @{ Kind = 'mouse'; Btn = 'left'; X = [int]$p[1]; Y = [int]$p[2] } }
+        'move' { return @{ Kind = 'mouse'; Btn = 'move'; X = [int]$p[1]; Y = [int]$p[2] } }
+        'wheel' { return @{ Kind = 'mouse'; Btn = 'wheel'; X = [int]$p[1]; Y = [int]$p[2]; Delta = $(if ($p[3] -eq 'up') { 1 } else { -1 }) } }
+        'type' { return @{ Kind = 'text'; Text = $t.Substring(5) } }
+        'size' { $Script:W = [int]$p[1]; $Script:H = [int]$p[2]; $Script:Prev = $null; return @{ Kind = 'resize' } }
+    }
+    if ($t.Length -eq 1) { return @{ Kind = 'key'; Key = ''; Char = [char]$t } }
+    return @{ Kind = 'key'; Key = $t; Char = [char]0 }
 }
 
-function Read-Event {
-    if ($Script:KeyQueue) {
-        if ($Script:KeyQueue.Count -eq 0) { return @{ Kind = 'quit' } }
-        $t = [string]$Script:KeyQueue.Dequeue()
-        $p = $t -split ':'
-        switch ($p[0]) {
-            'click' { return @{ Kind = 'mouse'; Btn = 'left'; X = [int]$p[1]; Y = [int]$p[2] } }
-            'rclick' { return @{ Kind = 'mouse'; Btn = 'right'; X = [int]$p[1]; Y = [int]$p[2] } }
-            'move' { return @{ Kind = 'mouse'; Btn = 'move'; X = [int]$p[1]; Y = [int]$p[2] } }
-            'wheel' { return @{ Kind = 'mouse'; Btn = 'wheel'; X = [int]$p[1]; Y = [int]$p[2]; Delta = $(if ($p[3] -eq 'up') { 1 } else { -1 }) } }
-            'type' { return @{ Kind = 'text'; Text = $t.Substring(5) } }
-            'size' { $Script:W = [int]$p[1]; $Script:H = [int]$p[2]; $Script:Prev = $null; return @{ Kind = 'resize' } }
-            default { if ($t.Length -eq 1) { return @{ Kind = 'key'; Key = ''; Char = [char]$t; Ctrl = $false } }; return @{ Kind = 'key'; Key = $t; Char = [char]0; Ctrl = $false } }
+function Convert-Rec($r) {
+    if ($r.Type -eq 1) {
+        if ($r.KeyDown -eq 0) { return $null }
+        $ctrl = ($r.KState -band 0xC) -ne 0
+        $name = switch ($r.VK) {
+            0x26 { 'Up' } 0x28 { 'Down' } 0x25 { 'Left' } 0x27 { 'Right' } 0x0D { 'Enter' } 0x20 { 'Space' } 0x1B { 'Escape' }
+            0x09 { 'Tab' } 0x21 { 'PgUp' } 0x22 { 'PgDn' } 0x24 { 'Home' } 0x23 { 'End' } 0x08 { 'Backspace' }
+            default { '' }
         }
+        if ($ctrl -and $r.VK -eq 0x43) { $name = 'CtrlC' }
+        if ($ctrl -and $r.VK -eq 0x56) { $name = 'CtrlV' }
+        if ($ctrl -and $name -eq '') { return $null }
+        if (-not $name -and $r.Ch -lt 32) { return $null }
+        return @{ Kind = 'key'; Key = $name; Char = [char]$r.Ch }
     }
-    while ($true) {
-        $r = [RonCon]::Read()
-        if ($r.Type -eq 1) {
-            if ($r.KeyDown -eq 0) { continue }
-            $ctrl = ($r.KState -band 0xC) -ne 0
-            $name = switch ($r.VK) {
-                0x26 { 'Up' } 0x28 { 'Down' } 0x25 { 'Left' } 0x27 { 'Right' } 0x0D { 'Enter' } 0x20 { 'Space' } 0x1B { 'Escape' }
-                0x09 { 'Tab' } 0x21 { 'PgUp' } 0x22 { 'PgDn' } 0x24 { 'Home' } 0x23 { 'End' } 0x08 { 'Backspace' }
-                default { '' }
-            }
-            if ($ctrl -and $r.VK -eq 0x43) { $name = 'CtrlC' }
-            if ($ctrl -and $r.VK -eq 0x56) { $name = 'CtrlV' }
-            if ($ctrl -and $name -eq '') { continue }
-            if (-not $name -and $r.Ch -lt 32) { continue }
-            return @{ Kind = 'key'; Key = $name; Char = [char]$r.Ch; Ctrl = $ctrl }
-        }
-        if ($r.Type -eq 2) {
-            $btn = [uint32]$r.MButtons
-            $fl = [uint32]$r.MFlags
-            $x = [int]$r.MX; $y = [int]$r.MY
-            if ($fl -band 4) {
-                $hi = ($btn -shr 16) -band 0xFFFF
-                return @{ Kind = 'mouse'; Btn = 'wheel'; X = $x; Y = $y; Delta = $(if ($hi -ge 0x8000) { -1 } else { 1 }) }
-            }
-            if ($fl -band 1) { $Script:LastBtn = $btn; return @{ Kind = 'mouse'; Btn = 'move'; X = $x; Y = $y } }
-            $was = $Script:LastBtn
-            $Script:LastBtn = $btn
-            if (($btn -band 1) -and -not ($was -band 1)) { return @{ Kind = 'mouse'; Btn = 'left'; X = $x; Y = $y } }
-            if (($btn -band 2) -and -not ($was -band 2)) { return @{ Kind = 'mouse'; Btn = 'right'; X = $x; Y = $y } }
-            continue
-        }
-        if ($r.Type -eq 4) { return @{ Kind = 'resize' } }
+    if ($r.Type -eq 2) {
+        $btn = [uint32]$r.MButtons
+        $fl = [uint32]$r.MFlags
+        $x = [int]$r.MX; $y = [int]$r.MY
+        if ($fl -band 4) { return @{ Kind = 'mouse'; Btn = 'wheel'; X = $x; Y = $y; Delta = $(if ((($btn -shr 16) -band 0xFFFF) -ge 0x8000) { -1 } else { 1 }) } }
+        if ($fl -band 1) { $Script:LastBtn = $btn; return @{ Kind = 'mouse'; Btn = 'move'; X = $x; Y = $y } }
+        $was = $Script:LastBtn
+        $Script:LastBtn = $btn
+        if (($btn -band 1) -and -not ($was -band 1)) { return @{ Kind = 'mouse'; Btn = 'left'; X = $x; Y = $y } }
+        if (($btn -band 2) -and -not ($was -band 2)) { return @{ Kind = 'mouse'; Btn = 'right'; X = $x; Y = $y } }
+        return $null
     }
+    if ($r.Type -eq 4) { return @{ Kind = 'resize' } }
+    return $null
 }
 
 function Hit($X, $Y) {
     $best = $null
     foreach ($h in $Script:Hits) {
-        if ($h.Y -eq $Y -and $X -ge $h.X1 -and $X -le $h.X2) {
-            if ($h.Kind -ne 'panel') { return $h }
-            $best = $h
-        }
+        if ($h.Y -eq $Y -and $X -ge $h.X1 -and $X -le $h.X2) { if ($h.Kind -ne 'panel') { return $h }; $best = $h }
     }
     return $best
 }
 
 function Select-Menu($Index) {
-    if ($Script:Busy) { return }
+    if ($Menu[$Index].Key -eq 'quit') { $Script:Quit = $true; return }
     $Script:MenuSel = $Index
     $Script:View = $Menu[$Index].Key
     $Script:PanelSel = 0
@@ -1801,30 +1687,24 @@ function Select-Menu($Index) {
 }
 
 function Activate-Item($Index) {
-    if ($Script:Busy) { return }
     if ($Index -lt 0 -or $Index -ge $Script:PanelItems.Count) { return }
     $Script:Focus = 'panel'
     $Script:PanelSel = $Index
-    $a = $Script:PanelItems[$Index].Action
-    if ($a) {
-        try { & $a $Script:PanelItems[$Index].Arg } catch { Toast ('Error: ' + $_.Exception.Message) 'Red' }
-    }
-    if ($Script:PanelSel -ge $Script:PanelItems.Count) { $Script:PanelSel = 0 }
+    $it = $Script:PanelItems[$Index]
+    try { & $it.Action $it.Arg } catch { Toast ('Error: ' + $_.Exception.Message) 'Red' }
 }
 
 function Move-Panel($Dir) {
     $items = $Script:PanelItems
-    if ($items.Count -eq 0) { $Script:Scroll += 3 * $Dir; return }
+    if (-not $items.Count) { $Script:Scroll += 3 * $Dir; return }
     $cur = [Math]::Min($Script:PanelSel, $items.Count - 1)
     if ($Dir -gt 0) {
         for ($i = $cur + 1; $i -lt $items.Count; $i++) { if ($items[$i].Line -ne $items[$cur].Line) { $Script:PanelSel = $i; return } }
-        $Script:Scroll += 3
     } else {
         for ($i = $cur - 1; $i -ge 0; $i--) {
             if ($items[$i].Line -ne $items[$cur].Line) {
-                $ln = $items[$i].Line
                 $j = $i
-                while ($j - 1 -ge 0 -and $items[$j - 1].Line -eq $ln) { $j-- }
+                while ($j -gt 0 -and $items[$j - 1].Line -eq $items[$i].Line) { $j-- }
                 $Script:PanelSel = $j
                 return
             }
@@ -1833,137 +1713,141 @@ function Move-Panel($Dir) {
     }
 }
 
+function Handle-Edit($Ev) {
+    $paste = { try { $Script:EditText += ((Get-Clipboard -Raw) -replace "[`r`n]", '') } catch {} }
+    if ($Ev.Kind -eq 'text') { $Script:EditText += $Ev.Text; return }
+    if ($Ev.Kind -eq 'mouse') { if ($Ev.Btn -eq 'right') { & $paste }; return }
+    switch ($Ev.Key) {
+        'Escape' { $Script:Edit = $false; return }
+        'CtrlC' { $Script:Edit = $false; return }
+        'Enter' { if (Set-GamePath $Script:EditText) { $Script:Edit = $false }; return }
+        'Backspace' { if ($Script:EditText.Length) { $Script:EditText = $Script:EditText.Substring(0, $Script:EditText.Length - 1) }; return }
+        'CtrlV' { & $paste; return }
+    }
+    if ([int]$Ev.Char -ge 32) { $Script:EditText += [string]$Ev.Char }
+}
+
 function Handle($Ev) {
-    if ($Ev.Kind -eq 'resize' -or $Ev.Kind -eq 'quit') { return }
-    if ($Script:Edit) {
-        if ($Ev.Kind -eq 'text') { $Script:EditText += $Ev.Text; return }
-        if ($Ev.Kind -eq 'mouse') {
-            if ($Ev.Btn -eq 'right') { try { $Script:EditText += ((Get-Clipboard -Raw) -replace "[`r`n]", '') } catch {} }
-            return
-        }
-        switch ($Ev.Key) {
-            'Escape' { $Script:Edit = $false; return }
-            'Enter' { if (Set-GamePath $Script:EditText) { $Script:Edit = $false }; return }
-            'Backspace' { if ($Script:EditText.Length) { $Script:EditText = $Script:EditText.Substring(0, $Script:EditText.Length - 1) }; return }
-            'CtrlV' { try { $Script:EditText += ((Get-Clipboard -Raw) -replace "[`r`n]", '') } catch {}; return }
-            'CtrlC' { $Script:Edit = $false; return }
-        }
-        if ([int]$Ev.Char -ge 32) { $Script:EditText += [string]$Ev.Char }
+    if ($Ev.Kind -eq 'mouse' -and $Ev.Btn -eq 'move') {
+        $h = Hit $Ev.X $Ev.Y
+        $hm = if ($h -and $h.Kind -eq 'menu') { $h.Index } else { -1 }
+        $hp = if ($h -and $h.Kind -eq 'item') { $h.Index } else { -1 }
+        if ($hm -ne $Script:HoverMenu -or $hp -ne $Script:HoverPanel) { $Script:HoverMenu = $hm; $Script:HoverPanel = $hp; $Script:Dirty = $true }
         return
     }
+    $Script:Dirty = $true
+    if ($Ev.Kind -eq 'resize') { return }
+    if ($Script:Edit) { Handle-Edit $Ev; return }
     if ($Ev.Kind -eq 'mouse') {
+        if ($Ev.Btn -eq 'wheel') { $Script:Scroll -= 3 * $Ev.Delta; return }
+        if ($Ev.Btn -ne 'left') { return }
         $h = Hit $Ev.X $Ev.Y
-        switch ($Ev.Btn) {
-            'move' {
-                $Script:HoverMenu = -1; $Script:HoverPanel = -1
-                if ($h -and $h.Kind -eq 'menu') { $Script:HoverMenu = $h.Index }
-                if ($h -and $h.Kind -eq 'item') { $Script:HoverPanel = $h.Index }
-            }
-            'left' {
-                if (-not $h) { return }
-                if ($h.Kind -eq 'menu') {
-                    if ($Menu[$h.Index].Key -eq 'quit') { $Script:Quit = $true; return }
-                    Select-Menu $h.Index
-                    $Script:Focus = 'menu'
-                } elseif ($h.Kind -eq 'item') { Activate-Item $h.Index }
-                elseif ($h.Kind -eq 'panel' -and $Script:PanelItems.Count) { $Script:Focus = 'panel' }
-            }
-            'wheel' {
-                if ($h -and $h.Kind -eq 'menu') {
-                    $n = $Script:MenuSel - $Ev.Delta
-                    if ($n -ge 0 -and $n -lt $Menu.Count) { Select-Menu $n }
-                } else { $Script:Scroll -= 3 * $Ev.Delta; $Script:Focus = 'panelscroll'; $Script:Focus = 'panel'; if ($Script:PanelItems.Count) { Fix-SelToView } }
-            }
-        }
+        $Script:Kb = $false
+        if (-not $h) { return }
+        if ($h.Kind -eq 'menu') { Select-Menu $h.Index; $Script:Focus = 'menu' }
+        elseif ($h.Kind -eq 'item') { Activate-Item $h.Index }
+        elseif ($Script:PanelItems.Count) { $Script:Focus = 'panel' }
         return
     }
     if ($Ev.Kind -ne 'key') { return }
     $k = $Ev.Key
-    if ($k -eq 'CtrlC') { $Script:Quit = $true; return }
-    if ($Script:Busy) { return }
+    $c = [string]$Ev.Char
+    $Script:Kb = $true
+    if ($k -eq 'CtrlC' -or $c -match '^[qQ]$') { $Script:Quit = $true; return }
+    if ($c -match '^[1-7]$') { Select-Menu ([int]$c - 1); $Script:Focus = 'menu'; return }
     if ($Script:Focus -eq 'menu') {
         switch ($k) {
-            'Up' { Select-Menu (($Script:MenuSel - 1 + $Menu.Count) % $Menu.Count); return }
-            'Down' { Select-Menu (($Script:MenuSel + 1) % $Menu.Count); return }
-            'Home' { Select-Menu 0; return }
-            'End' { Select-Menu ($Menu.Count - 1); return }
-            { $_ -in @('Enter', 'Right', 'Space', 'Tab') } {
-                if ($Menu[$Script:MenuSel].Key -eq 'quit') { $Script:Quit = $true; return }
-                if ($Script:PanelItems.Count) { $Script:Focus = 'panel'; $Script:PanelSel = 0 }
-                return
-            }
-            'Escape' { return }
-            'PgDn' { $Script:Scroll += 5; return }
-            'PgUp' { $Script:Scroll -= 5; return }
+            'Up' { Select-Menu (($Script:MenuSel + $Menu.Count - 2) % ($Menu.Count - 1)) }
+            'Down' { Select-Menu (($Script:MenuSel + 1) % ($Menu.Count - 1)) }
+            { $_ -in @('Enter', 'Right', 'Space', 'Tab') } { if ($Script:PanelItems.Count) { $Script:Focus = 'panel'; $Script:PanelSel = 0; $Script:Ensure = $true } }
+            'PgDn' { $Script:Scroll += 10 }
+            'PgUp' { $Script:Scroll -= 10 }
         }
-        $c = [string]$Ev.Char
-        if ($c -match '^[1-9]$' -and [int]$c -le $Menu.Count) { Select-Menu ([int]$c - 1); return }
-        if ($c -match '^[qQ]$') { $Script:Quit = $true; return }
         return
     }
+    $n = $Script:PanelItems.Count
+    $i = $Script:PanelSel
+    $Script:Ensure = $true
     switch ($k) {
-        'Up' { Move-Panel -1; return }
-        'Down' { Move-Panel 1; return }
-        'Tab' { if ($Script:PanelItems.Count) { $Script:PanelSel = ($Script:PanelSel + 1) % $Script:PanelItems.Count }; return }
-        'Right' {
-            $i = $Script:PanelSel
-            if ($i + 1 -lt $Script:PanelItems.Count -and $Script:PanelItems[$i + 1].Line -eq $Script:PanelItems[$i].Line) { $Script:PanelSel++ }
-            return
-        }
-        'Left' {
-            $i = $Script:PanelSel
-            if ($i -gt 0 -and $i -lt $Script:PanelItems.Count -and $Script:PanelItems[$i - 1].Line -eq $Script:PanelItems[$i].Line) { $Script:PanelSel--; return }
-            $Script:Focus = 'menu'; return
-        }
-        { $_ -in @('Escape', 'Backspace') } { $Script:Focus = 'menu'; if ($Script:View -eq 'log' -and -not $Script:Busy) { $Script:View = $Menu[$Script:MenuSel].Key }; return }
-        { $_ -in @('Enter', 'Space') } { Activate-Item $Script:PanelSel; return }
-        'PgDn' { $Script:Scroll += 10; Fix-SelToView; return }
-        'PgUp' { $Script:Scroll -= 10; Fix-SelToView; return }
-        'Home' { $Script:PanelSel = 0; $Script:Scroll = 0; return }
-        'End' { if ($Script:PanelItems.Count) { $Script:PanelSel = $Script:PanelItems.Count - 1 }; return }
+        'Up' { Move-Panel -1 }
+        'Down' { Move-Panel 1 }
+        'Tab' { if ($n) { $Script:PanelSel = ($i + 1) % $n } }
+        'Right' { if ($i + 1 -lt $n -and $Script:PanelItems[$i + 1].Line -eq $Script:PanelItems[$i].Line) { $Script:PanelSel++ } }
+        'Left' { if ($i -gt 0 -and $i -lt $n -and $Script:PanelItems[$i - 1].Line -eq $Script:PanelItems[$i].Line) { $Script:PanelSel-- } else { $Script:Focus = 'menu' } }
+        { $_ -in @('Escape', 'Backspace') } { $Script:Focus = 'menu'; if ($Script:View -eq 'log') { $Script:View = $Menu[$Script:MenuSel].Key; $Script:Scroll = 0 } }
+        { $_ -in @('Enter', 'Space') } { Activate-Item $i }
+        'PgDn' { $Script:Scroll += 10; $Script:Ensure = $false }
+        'PgUp' { $Script:Scroll -= 10; $Script:Ensure = $false }
+        'Home' { $Script:PanelSel = 0 }
+        'End' { if ($n) { $Script:PanelSel = $n - 1 } }
     }
-    $c = [string]$Ev.Char
-    if ($c -match '^[qQ]$') { $Script:Focus = 'menu' }
 }
 
-function Fix-SelToView {
-    $items = $Script:PanelItems
-    if (-not $items.Count) { return }
-    $ih = [Math]::Max(1, $Script:H - 14)
-    $s = [Math]::Max(0, $Script:Scroll)
-    for ($i = 0; $i -lt $items.Count; $i++) { if ($items[$i].Line -ge $s) { $Script:PanelSel = $i; return } }
+function Tick {
+    $now = $Script:Sw.ElapsedMilliseconds
+    if ($Script:Toast -and $now - $Script:Toast[2] -ge 4000) { $Script:Toast = $null; $Script:Dirty = $true }
+    if ($now - $Script:StatusAt -ge 3000) {
+        $Script:StatusAt = $now
+        $run = [bool](Test-Running)
+        if ($run -ne $Script:Status.Running) { $Script:Status.Running = $run; $Script:Dirty = $true }
+    }
+}
+
+function Size-Window {
+    try {
+        $raw = $Host.UI.RawUI
+        $max = $raw.MaxPhysicalWindowSize
+        $w = [Math]::Min(112, $max.Width)
+        $h = [Math]::Min(40, $max.Height)
+        $cur = $raw.WindowSize
+        $raw.WindowSize = New-Object Management.Automation.Host.Size ([Math]::Min($cur.Width, $w)), ([Math]::Min($cur.Height, $h))
+        $raw.BufferSize = New-Object Management.Automation.Host.Size $w, $h
+        $raw.WindowSize = New-Object Management.Automation.Host.Size $w, $h
+    } catch {}
+}
+
+function Load-Engine {
+    if ('RonCon' -as [type]) { return }
+    $hash = [BitConverter]::ToString((New-Object Security.Cryptography.SHA1Managed).ComputeHash([Text.Encoding]::UTF8.GetBytes($Code))).Replace('-', '').Substring(0, 12)
+    $dll = Join-Path $ToolsDir ('roncon-' + $hash + '.dll')
+    try {
+        if (-not (Test-Path -LiteralPath $dll)) {
+            New-Item -ItemType Directory -Force -Path $ToolsDir | Out-Null
+            Add-Type -TypeDefinition $Code -Language CSharp -OutputAssembly $dll -OutputType Library
+        }
+        if (-not ('RonCon' -as [type])) { Add-Type -LiteralPath $dll }
+    } catch { if (-not ('RonCon' -as [type])) { Add-Type -TypeDefinition $Code -Language CSharp } }
 }
 
 function Start-UI {
     $Script:UI = $true
-    if (-not $Script:KeyQueue) {
-        try {
-            if (-not ('RonCon' -as [type])) { Add-Type -TypeDefinition $Code -Language CSharp }
-            $Script:Console = [RonCon]::Start()
-        } catch { $Script:Console = $false }
-        if (-not $Script:Console) { throw 'This needs a console window. Double-click the .bat file to run it.' }
+    if ($Script:KeyQueue) {
+        if ($env:RON_SIZE) { $s = $env:RON_SIZE -split 'x'; $Script:W = [int]$s[0]; $Script:H = [int]$s[1] }
+    } else {
+        Load-Engine
+        if (-not [RonCon]::Start()) { throw 'This needs a console window. Double-click the .bat file to run it.' }
+        $Script:Console = $true
         try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
-        try {
-            $raw = $Host.UI.RawUI
-            $max = $raw.MaxPhysicalWindowSize
-            $ww = [Math]::Min($max.Width, [Math]::Max($raw.WindowSize.Width, 120))
-            $wh = [Math]::Min($max.Height, [Math]::Max($raw.WindowSize.Height, 44))
-            if ($raw.BufferSize.Width -lt $ww -or $raw.BufferSize.Height -lt $wh) { $raw.BufferSize = New-Object Management.Automation.Host.Size ([Math]::Max($raw.BufferSize.Width, $ww)), ([Math]::Max($raw.BufferSize.Height, $wh)) }
-            $raw.WindowSize = New-Object Management.Automation.Host.Size $ww, $wh
-        } catch {}
-        try { $Host.UI.RawUI.WindowTitle = 'RoN Mod Cleaner' } catch {}
+        Size-Window
         [Console]::Out.Write("$Esc[?1049h$Esc[?25l$Esc[2J")
-    } elseif ($env:RON_SIZE) {
-        $s = $env:RON_SIZE -split 'x'
-        $Script:W = [int]$s[0]; $Script:H = [int]$s[1]
     }
     try {
         if ($Script:Game) { [void](Get-CachedMods) }
+        Tick
+        Render
         while (-not $Script:Quit) {
-            Render
-            $ev = Read-Event
-            if ($ev.Kind -eq 'quit') { break }
-            Handle $ev
+            if ($Script:KeyQueue) {
+                if ($Script:KeyQueue.Count -eq 0) { break }
+                Handle (Queue-Event)
+            } elseif ([RonCon]::Wait(500)) {
+                $n = 0
+                while ($n -lt 64 -and [RonCon]::Pending() -gt 0 -and -not $Script:Quit) {
+                    $ev = Convert-Rec ([RonCon]::Read())
+                    if ($ev) { Handle $ev }
+                    $n++
+                }
+            } else { Tick }
+            if ($Script:Dirty -and -not $Script:Quit) { Render }
         }
     } finally {
         if ($Script:Console) {

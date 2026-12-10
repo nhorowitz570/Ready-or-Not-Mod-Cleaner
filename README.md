@@ -52,5 +52,5 @@ It leaves alone your save games, screenshots, Steam Cloud files and Vortex's own
 - To install UE4SS without internet, put `UE4SS_v4.0.0.zip` next to the .bat.
 - Settings, repak and turned-off mods live in `%APPDATA%\RoN Mod Cleaner`.
 - If Vortex manages your mods, turn them on and off in Vortex instead. Changes made here show up in Vortex as external changes.
-- It needs a normal console window. If the window is too small it asks you to make it bigger.
+- It sizes its own window. From Windows Terminal it opens a plain console window instead, since Terminal can't be resized by a script.
 - The .bat starts PowerShell with the script inside it, so there's only one file to share.
